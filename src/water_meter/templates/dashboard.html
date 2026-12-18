@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>用水量儀表板</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem("water-theme") || "light";</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #e9f3ea;
+  --surface: #ffffff;
+  --surface-2: #f3faf4;
+  --border: #d5e5d9;
+  --text-primary: #163020;
+  --text-secondary: #5b7563;
+  --text-muted: #8aa394;
+  --accent: #2d5f3f;
+  --accent-hover: #244d33;
+  --grid: #e5efe8;
+  --yangmingshan: #257de0;  /* 陽明山 — 水色藍 */
+  --yangmingshan-bg: #e8f1fb;
+  --linkou: #00b894;        /* 林口 — 青 */
+  --linkou-bg: #e2f5ee;
+  --good: #0aac23;
+  --warning: #e38b0d;
+  --critical: #dc3c3d;
+  --card-radius: 18px;
+  --card-gap: 16px;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1f12;
+  --surface: #142b1b;
+  --surface-2: #0f2415;
+  --border: #244d33;
+  --text-primary: #e8f0ea;
+  --text-secondary: #9fbba8;
+  --text-muted: #6c8475;
+  --accent: #5fc98a;
+  --accent-hover: #86d8a4;
+  --grid: #1c3a25;
+  --yangmingshan: #338ced;
+  --yangmingshan-bg: #16263b;
+  --linkou: #0dd1a8;
+  --linkou-bg: #10342a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text-primary); }
+body {
+  font-family: "Archivo", "Noto Sans TC", -apple-system, "PingFang TC", sans-serif;
+  font-size: 15px; line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+.num, .n { font-variant-numeric: tabular-nums; }
+a { color: var(--accent); }
+button { font: inherit; color: var(--text-primary); cursor: pointer; }
+
+/* 頁首插畫 ---------------------------------------------------- */
+.hero { position: relative; background: var(--surface); margin: 16px 16px 0; border-radius: var(--card-radius); overflow: hidden; border: 1px solid var(--border); }
+.hero svg { display: block; width: 100%; height: auto; }
+.hero .title { position: absolute; left: 24px; top: 20px; right: 24px; }
+.hero h1 { margin: 0; font-size: 22px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
+.hero .ver { font-size: 12px; color: var(--text-muted); margin-left: 8px; }
+.hero .headline { margin-top: 6px; font-size: 14px; color: var(--text-secondary); }
+.hero .headline b { color: var(--accent); font-size: 16px; }
+.hero-actions { position: absolute; right: 16px; top: 16px; display: flex; gap: 8px; }
+
+/* 藥丸按鈕 ----------------------------------------------------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); font-weight: 500; transition: background .15s; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.small { min-height: 36px; padding: 0 14px; font-size: 13px; }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* 版面網格 ----------------------------------------------------- */
+main { max-width: 1240px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: var(--card-gap); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--card-radius); padding: 20px 22px; }
+.card h2 { margin: 0 0 14px; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card h2 .hint { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.spacer { flex: 1; }
+
+/* 兩戶並排 KPI ------------------------------------------------- */
+.houses { display: grid; grid-template-columns: 1fr 1fr; gap: var(--card-gap); }
+@media (max-width: 760px) { .houses { grid-template-columns: 1fr; } }
+.house { background: var(--surface); border: 1px solid var(--border); border-radius: var(--card-radius); padding: 20px 22px; border-top: 4px solid var(--c); }
+.house[data-m="yangmingshan"] { --c: var(--yangmingshan); --c-bg: var(--yangmingshan-bg); }
+.house[data-m="linkou"] { --c: var(--linkou); --c-bg: var(--linkou-bg); }
+.house .head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.house .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.house .name { font-size: 18px; font-weight: 700; }
+.house .provider { font-size: 12px; color: var(--text-muted); padding: 2px 8px; border-radius: 999px; background: var(--c-bg); color: var(--c); }
+.house .account { font-size: 12px; color: var(--text-muted); margin-left: auto; font-family: "Archivo", monospace; }
+.kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px 24px; margin-top: 14px; }
+.kpi .label { font-size: 12px; color: var(--text-muted); }
+.kpi .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.kpi .value small { font-size: 13px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+.kpi .sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.house .last-fetch { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+.house .last-fetch .status { font-weight: 600; }
+.house .last-fetch .status.ok { color: var(--good); }
+.house .last-fetch .status.err { color: var(--critical); }
+.house .alert { margin-top: 10px; padding: 8px 12px; background: var(--c-bg); color: var(--c); border-radius: 10px; font-size: 13px; }
+
+/* 比較圖 ------------------------------------------------------- */
+.chart-wrap { position: relative; height: 320px; }
+.legend-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.ranges { display: flex; gap: 6px; }
+
+/* 詳情區 Tab --------------------------------------------------- */
+.tabs { display: flex; gap: 4px; padding: 4px; background: var(--surface-2); border-radius: 999px; border: 1px solid var(--border); width: fit-content; }
+.tab { min-height: 36px; padding: 0 16px; border-radius: 999px; border: none; background: transparent; color: var(--text-secondary); font-weight: 500; }
+.tab[aria-selected="true"] { background: var(--surface); color: var(--text-primary); box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+.tab .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--c); }
+
+/* 表單欄位 ----------------------------------------------------- */
+label.f { display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+input, select, textarea {
+  font: inherit; color: var(--text-primary); min-height: 44px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px;
+}
+input[type=number] { width: 140px; }
+textarea { min-height: 88px; font-family: "Archivo", monospace; }
+.msg { font-size: 12px; min-height: 18px; color: var(--text-muted); }
+.msg.err { color: var(--critical); }
+.msg.ok { color: var(--good); }
+
+/* 表格(桌面) --------------------------------------------------- */
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+thead th { text-align: left; padding: 10px 10px; border-bottom: 2px solid var(--border); font-weight: 500; font-size: 12px; color: var(--text-muted); text-transform: none; }
+tbody td { padding: 10px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td.num, th.num { text-align: right; }
+.scroll { max-height: 520px; overflow: auto; margin: 0 -4px; padding: 0 4px; }
+.status.ok::before { content: "● "; color: var(--good); }
+.status.pending::before { content: "▲ "; color: var(--warning); }
+.status.suspect::before { content: "✕ "; color: var(--critical); }
+.link { color: var(--accent); background: none; border: none; padding: 4px 6px; min-height: auto; cursor: pointer; }
+.link.danger { color: var(--critical); }
+
+/* 表格(手機 ≤640) — 每列變一卡 ------------------------------- */
+@media (max-width: 640px) {
+  main { padding: 10px; gap: 10px; }
+  .hero { margin: 8px 8px 0; }
+  .card, .house { padding: 16px; }
+  .chart-wrap { height: 260px; }
+  table thead { display: none; }
+  table tbody tr { display: block; padding: 12px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 8px; background: var(--surface-2); }
+  table tbody td { display: flex; justify-content: space-between; padding: 4px 0; border: none; white-space: normal; }
+  table tbody td::before { content: attr(data-label); color: var(--text-muted); font-size: 12px; padding-right: 10px; }
+  table tbody td.num { text-align: right; }
+}
+
+/* 動畫:使用者關掉時不動 ---------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+@keyframes drop { 0% { transform: translateY(-14px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(32px); opacity: 0; } }
+@keyframes twinkle { 0%, 100% { opacity: 0.8; } 50% { opacity: 0.3; } }
+.rain-drop { animation: drop 3.2s ease-in infinite; }
+.rain-drop:nth-child(2) { animation-delay: 0.6s; }
+.rain-drop:nth-child(3) { animation-delay: 1.3s; }
+.rain-drop:nth-child(4) { animation-delay: 2.0s; }
+.star { animation: twinkle 3s ease-in-out infinite; }
+.star:nth-child(2n) { animation-delay: 1s; }
+.star:nth-child(3n) { animation-delay: 2s; }
+
+/* 空狀態 ------------------------------------------------------- */
+.empty { padding: 40px 20px; text-align: center; color: var(--text-muted); }
+.empty h2 { justify-content: center; margin-bottom: 8px; }
+code { font-family: "Archivo", monospace; background: var(--surface-2); padding: 2px 6px; border-radius: 4px; }
+pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 12px; border-radius: 10px; overflow: auto; text-align: left; }
+</style>
+</head>
+<body>
+
+<!-- 頁首:山丘 + 雨雲 + 兩戶房子 + 水波 -->
+<header class="hero">
+  <svg viewBox="0 0 1200 280" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" class="sky-top"/><stop offset="1" class="sky-bot"/>
+      </linearGradient>
+      <style>
+        .sky-top { stop-color: #cfe9f8; } .sky-bot { stop-color: #e8f3ea; }
+        :root[data-theme="dark"] .sky-top { stop-color: #0d2439; } :root[data-theme="dark"] .sky-bot { stop-color: #0b1f12; }
+      </style>
+    </defs>
+    <rect width="1200" height="280" fill="url(#sky)"/>
+    <!-- 月亮/太陽 -->
+    <circle cx="1040" cy="78" r="38" fill="#ffd888" class="light-only"/>
+    <circle cx="1040" cy="78" r="32" fill="#d8e4e8" class="dark-only"/>
+    <!-- 星星(夜) -->
+    <g class="dark-only" fill="#e8f0ea">
+      <circle class="star" cx="140" cy="60" r="1.6"/><circle class="star" cx="260" cy="36" r="1.2"/><circle class="star" cx="360" cy="90" r="1.5"/>
+      <circle class="star" cx="500" cy="48" r="1.3"/><circle class="star" cx="640" cy="80" r="1.4"/><circle class="star" cx="780" cy="40" r="1.2"/>
+      <circle class="star" cx="900" cy="100" r="1.5"/><circle class="star" cx="1120" cy="150" r="1.3"/>
+    </g>
+    <!-- 遠山(陽明山) -->
+    <path d="M -20 220 Q 80 130 200 170 T 440 150 T 640 180 L 640 280 L -20 280 Z" fill="#9ec5aa" opacity=".7"/>
+    <!-- 近山 -->
+    <path d="M 500 240 Q 650 160 820 190 T 1220 210 L 1220 280 L 500 280 Z" fill="#7bb08b"/>
+    <!-- 雲 + 雨 -->
+    <g transform="translate(240,70)">
+      <ellipse cx="0" cy="0" rx="48" ry="18" fill="#ffffff" opacity=".88"/>
+      <ellipse cx="28" cy="-8" rx="32" ry="20" fill="#ffffff" opacity=".88"/>
+      <ellipse cx="-24" cy="-4" rx="26" ry="16" fill="#ffffff" opacity=".88"/>
+      <g fill="#4a90c2">
+        <ellipse class="rain-drop" cx="-10" cy="22" rx="1.8" ry="4"/>
+        <ellipse class="rain-drop" cx="4" cy="22" rx="1.8" ry="4"/>
+        <ellipse class="rain-drop" cx="18" cy="22" rx="1.8" ry="4"/>
+        <ellipse class="rain-drop" cx="-22" cy="22" rx="1.8" ry="4"/>
+      </g>
+    </g>
+    <!-- 房子1 陽明山(左,較矮,山上小屋) -->
+    <g transform="translate(360,185)">
+      <rect x="0" y="0" width="80" height="55" fill="#f3f6f8" stroke="#163020" stroke-width="1.5"/>
+      <polygon points="-6,0 40,-28 86,0" fill="#4a90c2" stroke="#163020" stroke-width="1.5"/>
+      <rect x="16" y="14" width="18" height="18" fill="#ffd888"/>
+      <rect x="48" y="14" width="18" height="18" fill="#ffd888"/>
+      <rect x="32" y="36" width="16" height="19" fill="#163020"/>
+      <!-- 水塔 -->
+      <rect x="54" y="-18" width="12" height="12" fill="#b0d4e8" stroke="#163020" stroke-width="1"/>
+    </g>
+    <!-- 水管連接兩戶 -->
+    <path d="M 450 210 Q 650 245 820 220" stroke="#4a90c2" stroke-width="3" stroke-dasharray="6 4" fill="none" opacity=".6"/>
+    <!-- 房子2 林口(右,較大,平地) -->
+    <g transform="translate(820,175)">
+      <rect x="0" y="0" width="110" height="70" fill="#f3f6f8" stroke="#163020" stroke-width="1.5"/>
+      <polygon points="-8,0 55,-32 118,0" fill="#00b894" stroke="#163020" stroke-width="1.5"/>
+      <rect x="14" y="16" width="22" height="22" fill="#ffd888"/>
+      <rect x="48" y="16" width="22" height="22" fill="#ffd888"/>
+      <rect x="82" y="16" width="22" height="22" fill="#ffd888"/>
+      <rect x="44" y="42" width="22" height="28" fill="#163020"/>
+    </g>
+    <!-- 水龍頭/水滴地面 -->
+    <g transform="translate(90,230)" fill="#4a90c2">
+      <path d="M 0 0 h 18 v 6 h 6 v -14 h 10 v 20 h -16 v -6 H 0 Z" stroke="#163020" stroke-width="1" fill="#b0d4e8"/>
+      <ellipse class="rain-drop" cx="22" cy="24" rx="2" ry="4"/>
+    </g>
+    <!-- 地面草線 -->
+    <rect x="0" y="266" width="1200" height="14" fill="#2d5f3f"/>
+    <style>
+      :root[data-theme="light"] .dark-only { display: none; }
+      :root[data-theme="dark"] .light-only { display: none; }
+    </style>
+  </svg>
+  <div class="title">
+    <h1>用水量儀表板<span class="ver">v{{ version }}</span></h1>
+    <div class="headline" id="headline">載入中…</div>
+  </div>
+  <div class="hero-actions">
+    <button class="btn small" id="fetch-btn" type="button" title="現在就去水公司網站抓一次">立即抓取</button>
+    <button class="btn small ghost" id="theme" type="button">切換夜色</button>
+  </div>
+</header>
+
+<main id="main">
+  <div id="setup" class="card empty" hidden>
+    <h2>尚未設定水表</h2>
+    <p>請在 <code>.env</code> 設定 <code>WATER_METERS</code>:</p>
+    <pre>WATER_METERS=yangmingshan:陽明山:tpwaterworks:V000000000,linkou:林口:taiwanwater:CC000000000</pre>
+  </div>
+
+  <div id="dash" style="display:contents">
+    <!-- 兩戶 KPI 並排 -->
+    <section class="houses" id="houses"></section>
+
+    <!-- 每日用水比較 -->
+    <section class="card">
+      <h2>每日用水比較
+        <div class="ranges" id="ranges">
+          <button class="btn small" data-days="30">30 天</button>
+          <button class="btn small" data-days="90" aria-pressed="true">90 天</button>
+          <button class="btn small" data-days="180">180 天</button>
+          <button class="btn small" data-days="365">1 年</button>
+        </div>
+        <span class="spacer"></span>
+        <span class="hint">淺色 = 兩次抄表之間估算</span>
+      </h2>
+      <div class="chart-wrap"><canvas id="daily-chart"></canvas></div>
+      <div style="margin-top:10px;font-size:13px;color:var(--text-secondary)" id="daily-legend"></div>
+    </section>
+
+    <!-- 近期帳單比較 -->
+    <section class="card">
+      <h2>近期帳單比較 <span class="hint">同月份對應期,兩戶並排看消費差異</span></h2>
+      <div class="chart-wrap" style="height:260px"><canvas id="bills-chart"></canvas></div>
+    </section>
+
+    <!-- 詳情(切戶看讀數、帳單、抓取紀錄、設定) -->
+    <section class="card">
+      <h2>單戶詳情
+        <div class="tabs" id="detail-tabs" role="tablist"></div>
+      </h2>
+
+      <h3 style="margin:18px 0 8px;font-size:14px;font-weight:600;color:var(--text-secondary)">手動新增讀數</h3>
+      <form id="f-reading" class="row">
+        <label class="f">時間<input type="datetime-local" name="ts" required></label>
+        <label class="f">度數<input type="number" name="value" step="0.001" min="0" required></label>
+        <label class="f">備註<input type="text" name="note" placeholder="可留空"></label>
+        <button class="btn primary small" type="submit">新增</button>
+        <span class="msg" id="m-reading"></span>
+      </form>
+
+      <h3 style="margin:22px 0 8px;font-size:14px;font-weight:600;color:var(--text-secondary)">帳單</h3>
+      <div class="scroll"><table id="t-bills">
+        <thead><tr><th>計費期間</th><th class="num">度數</th><th class="num">帳單</th><th class="num">試算</th><th class="num">差額</th><th>來源</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+
+      <h3 style="margin:22px 0 8px;font-size:14px;font-weight:600;color:var(--text-secondary)">抓取紀錄</h3>
+      <div class="scroll"><table id="t-fetches">
+        <thead><tr><th>時間</th><th>結果</th><th class="num">新帳單</th><th>訊息</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+
+      <h3 style="margin:22px 0 8px;font-size:14px;font-weight:600;color:var(--text-secondary)">讀數紀錄</h3>
+      <div class="scroll"><table id="t-readings">
+        <thead><tr><th>時間</th><th class="num">度數</th><th>來源</th><th>狀態</th><th>原因 / 備註</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+
+      <h3 style="margin:22px 0 8px;font-size:14px;font-weight:600;color:var(--text-secondary)">水費設定</h3>
+      <form id="f-settings" style="display:grid;gap:12px">
+        <div class="row">
+          <label class="f">幾個月抄表<input type="number" name="cycle_months" min="1" max="12" step="1"></label>
+          <label class="f">基本費(元/月)<input type="number" name="basic_fee_per_month" step="0.01"></label>
+          <label class="f">水源保育費(元/度)<input type="number" name="surcharge_per_unit" step="0.01"></label>
+          <label class="f">污水下水道費(元/度)<input type="number" name="sewer_per_unit" step="0.01"></label>
+          <label class="f">每天上限(度)<input type="number" name="max_per_day" step="0.1"></label>
+        </div>
+        <label class="f">分段累進(每行:每月上限度數, 每度單價;0 = 無上限)<textarea name="tiers" rows="4"></textarea></label>
+        <div class="row"><button class="btn primary small" type="submit">儲存設定</button><span class="msg" id="m-settings"></span></div>
+      </form>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const fmt = (v, d = 2) => v == null ? "–" : Number(v).toLocaleString("zh-TW", { maximumFractionDigits: d });
+const money = (v) => v == null ? "–" : "$" + Math.round(v).toLocaleString("zh-TW");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const WEEK = "一二三四五六日";
+const STATUS = { ok: "正常", pending: "待確認", suspect: "可疑" };
+const SOURCE = { manual: "手動", bill: "帳單", sensor: "感測器", tpwaterworks: "北水處", taiwanwater: "台水" };
+
+let meters = [], activeMeter = null, dailyDays = 90, dailyChart, billsChart;
+
+async function api(path, body) {
+  const opts = body ? { method: body.method || "POST", headers: { "Content-Type": "application/json" }, body: body.json ? JSON.stringify(body.json) : undefined } : {};
+  if (body?.method && !body.json) opts.body = undefined;
+  const r = await fetch(path, opts);
+  if (r.status === 204) return null;
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+const q = (path, mid) => path + (path.includes("?") ? "&" : "?") + "meter=" + encodeURIComponent(mid);
+function localNow() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+function setMsg(id, text, cls = "") { const el = $(id); el.textContent = text; el.className = "msg " + cls; }
+function unit(v, u = "度", d = 2) { return v == null ? "–" : `${fmt(v, d)}<small>${u}</small>`; }
+function since(ts) {
+  if (!ts) return "";
+  const diff = (Date.now() - new Date(ts.replace(" ", "T"))) / 1000;
+  if (diff < 90) return "剛剛";
+  if (diff < 3600) return Math.round(diff / 60) + " 分鐘前";
+  if (diff < 86400) return Math.round(diff / 3600) + " 小時前";
+  return Math.round(diff / 86400) + " 天前";
+}
+function meterColor(mid) { return css("--" + mid); }
+function dataLabel(th) { return th.textContent.trim(); }
+
+async function loadHouses() {
+  const summaries = await Promise.all(meters.map(async m => ({ m, s: await api(q("/api/summary", m.id)) })));
+  const totalMonth = summaries.reduce((a, b) => a + (b.s.month || 0), 0);
+  const totalProj = summaries.reduce((a, b) => a + (b.s.period?.projected_fee?.total || b.s.period?.fee?.total || 0), 0);
+  $("#headline").innerHTML = `本月兩戶合計 <b>${fmt(totalMonth, 1)} 度</b>  本期預估水費 <b>${money(totalProj)}</b>`;
+  $("#houses").innerHTML = summaries.map(({ m, s }) => {
+    const warn = [];
+    if (s.pending) warn.push(`${s.pending} 筆讀數待確認`);
+    if (s.suspect) warn.push(`${s.suspect} 筆可疑`);
+    const lf = s.last_fetch;
+    const lfHtml = lf
+      ? `<span class="status ${lf.ok ? "ok" : "err"}">${lf.ok ? "✓" : "✕"}</span>上次抓取 ${since(lf.ts)}:${esc(lf.message)}`
+      : '尚未成功抓取過。排程每天中午自動跑';
+    const p = s.period;
+    return `
+      <article class="house" data-m="${m.id}">
+        <div class="head">
+          <span class="dot"></span>
+          <span class="name">${esc(m.name)}</span>
+          <span class="provider">${esc(m.provider_name)}</span>
+          <span class="account">${esc(m.account)}</span>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="label">目前水表度數</div><div class="value">${s.latest ? unit(s.latest.value, "度", 0) : "–"}</div><div class="sub">${s.latest ? "抄表於 " + s.latest.ts.slice(0, 10) : "尚無讀數"}</div></div>
+          <div class="kpi"><div class="label">近 7 天用量</div><div class="value">${unit(s.last7)}</div><div class="sub">${s.avg30 != null ? "日均 " + fmt(s.avg30) + " 度" : ""}</div></div>
+          <div class="kpi"><div class="label">本期用量 / 水費</div><div class="value">${p ? `${fmt(p.usage, 1)}<small>度</small> ${money(p.fee.total)}` : "–"}</div><div class="sub">${p ? `${p.start} ～ ${p.end}` : ""}</div></div>
+          <div class="kpi"><div class="label">本期預估</div><div class="value">${p?.projected_fee ? money(p.projected_fee.total) : "–"}</div><div class="sub">${p?.projected_usage != null ? "約 " + fmt(p.projected_usage, 1) + " 度" : "資料不足"}</div></div>
+        </div>
+        ${warn.length ? `<div class="alert">⚠ ${warn.join("；")}</div>` : ""}
+        <div class="last-fetch">${lfHtml}</div>
+      </article>`;
+  }).join("");
+}
+
+function chartBase() {
+  return {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: css("--surface"), titleColor: css("--text-primary"),
+        bodyColor: css("--text-primary"), borderColor: css("--border"), borderWidth: 1, padding: 10,
+      },
+    },
+    scales: {
+      x: { grid: { display: false }, ticks: { color: css("--text-muted"), maxRotation: 0, autoSkipPadding: 20 }, border: { color: css("--border") } },
+      y: { beginAtZero: true, grid: { color: css("--grid") }, ticks: { color: css("--text-muted") }, border: { display: false } },
+    },
+  };
+}
+
+async function loadDaily() {
+  const results = await Promise.all(meters.map(m => api(q(`/api/daily?days=${dailyDays}`, m.id))));
+  const labels = results[0].map(r => r.date);
+  const opts = chartBase();
+  opts.scales.x.ticks.callback = (_, i) => labels[i].slice(5);
+  opts.scales.y.title = { display: true, text: "度/日", color: css("--text-muted") };
+  opts.plugins.tooltip.callbacks = {
+    title: (items) => { const r = results[0][items[0].dataIndex]; return `${r.date}(${WEEK[r.weekday]})`; },
+    label: (item) => {
+      const m = meters[item.datasetIndex];
+      const r = results[item.datasetIndex][item.dataIndex];
+      return r.usage == null ? `${m.name}: 無資料` : `${m.name}: ${fmt(r.usage, 3)} 度${r.estimated ? "(估算)" : ""}`;
+    },
+  };
+  // 週末背景標示
+  const weekendPlugin = {
+    id: "weekend",
+    beforeDraw(chart) {
+      const { ctx, chartArea: ca, scales: { x } } = chart;
+      if (!ca || !x) return;
+      ctx.save(); ctx.fillStyle = css("--surface-2");
+      results[0].forEach((r, i) => {
+        if (r.weekday >= 5) {
+          const left = i === 0 ? x.getPixelForValue(i) - (x.getPixelForValue(1) - x.getPixelForValue(0)) / 2 : (x.getPixelForValue(i - 1) + x.getPixelForValue(i)) / 2;
+          const right = i === results[0].length - 1 ? ca.right : (x.getPixelForValue(i) + x.getPixelForValue(i + 1)) / 2;
+          ctx.fillRect(left, ca.top, right - left, ca.bottom - ca.top);
+        }
+      });
+      ctx.restore();
+    },
+  };
+  const datasets = meters.map((m, i) => {
+    const rows = results[i];
+    const base = meterColor(m.id);
+    const faded = m.id === "yangmingshan" ? css("--yangmingshan-bg") : css("--linkou-bg");
+    return {
+      label: m.name,
+      data: rows.map(r => r.usage),
+      backgroundColor: rows.map(r => r.estimated ? faded : base),
+      borderColor: base, borderWidth: rows.map(r => r.estimated ? 1.5 : 0),
+      borderRadius: { topLeft: 5, topRight: 5 }, borderSkipped: "bottom",
+      categoryPercentage: 0.78, barPercentage: 0.95, maxBarThickness: 28,
+    };
+  });
+  if (dailyChart) dailyChart.destroy();
+  dailyChart = new Chart($("#daily-chart"), { type: "bar", data: { labels, datasets }, options: opts, plugins: [weekendPlugin] });
+  $("#daily-legend").innerHTML = meters.map(m => `<span style="margin-right:18px"><span class="legend-swatch" style="background:${meterColor(m.id)}"></span>${esc(m.name)}</span>`).join("")
+    + '<span style="color:var(--text-muted)"><span class="legend-swatch" style="background:var(--surface-2);border:1px solid var(--border)"></span>週末</span>';
+}
+
+async function loadBills() {
+  const all = await Promise.all(meters.map(m => api(q("/api/bills", m.id))));
+  // 以 period_end 月份為 x 軸對應(兩戶同月份的放一起)
+  const months = new Set();
+  all.forEach(rows => rows.forEach(b => months.add(b.period_end.slice(0, 7))));
+  const sortedMonths = [...months].sort().slice(-12);
+  const opts = chartBase();
+  opts.scales.y.title = { display: true, text: "度", color: css("--text-muted") };
+  opts.plugins.tooltip.callbacks = {
+    label: (item) => {
+      const m = meters[item.datasetIndex];
+      const row = all[item.datasetIndex].find(b => b.period_end.slice(0, 7) === sortedMonths[item.dataIndex]);
+      return row ? `${m.name}: ${fmt(row.usage, 0)} 度 · ${money(row.amount)}` : `${m.name}: —`;
+    },
+  };
+  const datasets = meters.map((m, i) => ({
+    label: m.name,
+    data: sortedMonths.map(mo => {
+      const row = all[i].find(b => b.period_end.slice(0, 7) === mo);
+      return row?.usage ?? null;
+    }),
+    backgroundColor: meterColor(m.id),
+    borderRadius: { topLeft: 5, topRight: 5 }, borderSkipped: "bottom",
+    categoryPercentage: 0.75, barPercentage: 0.95, maxBarThickness: 36,
+  }));
+  if (billsChart) billsChart.destroy();
+  billsChart = new Chart($("#bills-chart"), { type: "bar", data: { labels: sortedMonths, datasets }, options: opts });
+}
+
+async function loadDetails() {
+  const m = activeMeter;
+  const [readings, bills, fetches, settings] = await Promise.all([
+    api(q("/api/readings?limit=500", m.id)),
+    api(q("/api/bills", m.id)),
+    api(q("/api/fetches", m.id)),
+    api(q("/api/settings", m.id)),
+  ]);
+  $("#t-readings tbody").innerHTML = readings.length ? readings.map(r => `
+    <tr data-id="${r.id}">
+      <td data-label="時間">${esc(r.ts.slice(0, 16))}</td><td class="num" data-label="度數">${fmt(r.value, 3)}</td>
+      <td data-label="來源">${SOURCE[r.source] || esc(r.source)}</td>
+      <td data-label="狀態"><select class="status-sel">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === r.status ? "selected" : ""}>${v}</option>`).join("")}</select></td>
+      <td data-label="備註">${esc([r.reason, r.note].filter(Boolean).join(" · "))}</td>
+      <td data-label=""><button class="link edit" type="button">編輯</button><button class="link danger del" type="button">刪除</button></td>
+    </tr>`).join("") : `<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">還沒有讀數。</td></tr>`;
+  $("#t-bills tbody").innerHTML = bills.length ? bills.map(b => `
+    <tr data-id="${b.id}">
+      <td data-label="計費期間">${b.period_start} ～ ${b.period_end}</td>
+      <td class="num" data-label="度數">${fmt(b.usage, 1)}</td>
+      <td class="num" data-label="帳單">${money(b.amount)}</td>
+      <td class="num" data-label="試算">${money(b.calc)}</td>
+      <td class="num" data-label="差額">${b.diff === 0 ? "0" : (b.diff > 0 ? "+" : "−") + Math.abs(b.diff)}</td>
+      <td data-label="來源">${SOURCE[b.source] || esc(b.source)}${b.status ? " · " + esc(b.status) : ""}</td>
+      <td data-label=""><button class="link danger del" type="button">刪除</button></td>
+    </tr>`).join("") : `<tr><td colspan="7" style="text-align:center;color:var(--text-muted)">尚無帳單。</td></tr>`;
+  $("#t-fetches tbody").innerHTML = fetches.length ? fetches.map(f => `
+    <tr>
+      <td data-label="時間">${esc(f.ts.slice(0, 16))}</td>
+      <td data-label="結果" class="status ${f.ok ? "ok" : "err"}">${f.ok ? "成功" : "失敗"}</td>
+      <td class="num" data-label="新帳單">${f.bills_added}</td>
+      <td data-label="訊息" style="white-space:normal">${esc(f.message)}</td>
+    </tr>`).join("") : `<tr><td colspan="4" style="text-align:center;color:var(--text-muted)">還沒抓過。</td></tr>`;
+  const f = $("#f-settings"), b = settings.billing;
+  for (const k of ["cycle_months", "basic_fee_per_month", "surcharge_per_unit", "sewer_per_unit"]) f.elements[k].value = b[k];
+  f.elements.tiers.value = b.tiers.map(([u, p]) => `${u}, ${p}`).join("\n");
+  f.elements.max_per_day.value = settings.max_per_day;
+}
+
+async function refreshAll() {
+  await Promise.all([loadHouses(), loadDaily(), loadBills()]);
+  if (activeMeter) await loadDetails();
+}
+
+function selectMeter(m) {
+  activeMeter = m;
+  localStorage.setItem("water-meter", m.id);
+  $("#detail-tabs").innerHTML = meters.map(x =>
+    `<button class="tab" role="tab" data-id="${x.id}" aria-selected="${x.id === m.id}" style="--c:${meterColor(x.id)}"><span class="dot"></span>${esc(x.name)}</button>`
+  ).join("");
+  loadDetails();
+}
+
+async function init() {
+  meters = await (await fetch("/api/meters")).json();
+  if (!meters.length) { $("#setup").hidden = false; $("#dash").style.display = "none"; return; }
+  await loadHouses();
+  await loadDaily();
+  await loadBills();
+  const saved = meters.find(m => m.id === localStorage.getItem("water-meter")) || meters[0];
+  selectMeter(saved);
+}
+
+$("#detail-tabs").addEventListener("click", (e) => {
+  const t = e.target.closest(".tab"); if (!t) return;
+  selectMeter(meters.find(m => m.id === t.dataset.id));
+});
+
+$("#f-reading").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    const r = await api(q("/api/readings", activeMeter.id), { method: "POST", json: { ts: f.ts.value, value: f.value.value, note: f.note.value } });
+    setMsg("#m-reading", r.status === "ok" ? "✓ 已新增" : `已新增,但標為「${STATUS[r.status]}」:${r.reason}`, r.status === "ok" ? "ok" : "err");
+    f.value.value = ""; f.note.value = ""; f.ts.value = localNow();
+    refreshAll();
+  } catch (err) { setMsg("#m-reading", err.message, "err"); }
+});
+
+$("#t-readings").addEventListener("change", async (e) => {
+  if (!e.target.classList.contains("status-sel")) return;
+  await api(q(`/api/readings/${e.target.closest("tr").dataset.id}`, activeMeter.id), { method: "PATCH", json: { status: e.target.value } });
+  refreshAll();
+});
+$("#t-readings").addEventListener("click", async (e) => {
+  const tr = e.target.closest("tr"); if (!tr) return;
+  const id = tr.dataset.id;
+  if (e.target.classList.contains("del")) {
+    if (!confirm("刪除這筆讀數?")) return;
+    await api(q(`/api/readings/${id}`, activeMeter.id), { method: "DELETE" }); refreshAll();
+  } else if (e.target.classList.contains("edit")) {
+    const [tsCell, valCell] = tr.children;
+    tsCell.innerHTML = `<input type="datetime-local" value="${tsCell.textContent.replace(" ", "T").trim()}">`;
+    valCell.innerHTML = `<input type="number" step="0.001" value="${valCell.textContent.replace(/,/g, "").trim()}">`;
+    e.target.textContent = "儲存"; e.target.classList.replace("edit", "save");
+  } else if (e.target.classList.contains("save")) {
+    const [tsCell, valCell] = tr.children;
+    try {
+      await api(q(`/api/readings/${id}`, activeMeter.id), { method: "PATCH", json: { ts: $("input", tsCell).value, value: Number($("input", valCell).value) } });
+      refreshAll();
+    } catch (err) { alert(err.message); }
+  }
+});
+$("#t-bills").addEventListener("click", async (e) => {
+  if (!e.target.classList.contains("del")) return;
+  if (!confirm("刪除這張帳單?")) return;
+  await api(q(`/api/bills/${e.target.closest("tr").dataset.id}`, activeMeter.id), { method: "DELETE" });
+  refreshAll();
+});
+
+$("#f-settings").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    const tiers = f.tiers.value.trim().split(/\n+/).map(l => l.split(/[,，\s]+/).filter(Boolean).map(Number));
+    if (!tiers.length || tiers.some(t => t.length !== 2 || t.some(isNaN))) throw new Error("分段格式:每行「上限, 單價」");
+    await api(q("/api/settings", activeMeter.id), { method: "PUT", json: {
+      billing: { cycle_months: +f.cycle_months.value, basic_fee_per_month: +f.basic_fee_per_month.value, tiers, surcharge_per_unit: +f.surcharge_per_unit.value, sewer_per_unit: +f.sewer_per_unit.value },
+      max_per_day: +f.max_per_day.value,
+    } });
+    setMsg("#m-settings", "✓ 已儲存", "ok"); refreshAll();
+  } catch (err) { setMsg("#m-settings", err.message, "err"); }
+});
+
+$("#ranges").addEventListener("click", (e) => {
+  const d = e.target.dataset.days; if (!d) return;
+  dailyDays = +d;
+  $("#ranges").querySelectorAll("[data-days]").forEach(b => b.setAttribute("aria-pressed", b === e.target));
+  loadDaily();
+});
+
+$("#fetch-btn").addEventListener("click", async () => {
+  const btn = $("#fetch-btn"); btn.disabled = true; btn.textContent = "抓取中…";
+  try {
+    const results = await Promise.all(meters.map(m => api(q("/api/fetch", m.id), { method: "POST" })));
+    const parts = meters.map((m, i) => `${m.name}: ${results[i].ok ? "✓" : "✕"} ${results[i].message}`);
+    alert(parts.join("\n"));
+    refreshAll();
+  } catch (err) { alert(err.message); }
+  finally { btn.disabled = false; btn.textContent = "立即抓取"; }
+});
+
+function syncThemeButton() { $("#theme").textContent = document.documentElement.dataset.theme === "dark" ? "切換白日" : "切換夜色"; }
+$("#theme").addEventListener("click", () => {
+  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t; localStorage.setItem("water-theme", t);
+  syncThemeButton();
+  if (dailyChart) loadDaily();
+  if (billsChart) loadBills();
+});
+
+syncThemeButton();
+$("#f-reading").ts.value = localNow();
+init();
+</script>
+</body>
+</html>
