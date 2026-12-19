@@ -595,6 +595,8 @@ function selectMeter(m) {
 
 async function init() {
   meters = await (await fetch("/api/meters")).json();
+  // 林口排在主位(左/第一分頁),因為未來流量感測器會先裝在那;其餘維持原本順序
+  meters.sort((a, b) => (b.id === "linkou") - (a.id === "linkou"));
   if (!meters.length) { $("#setup").hidden = false; $("#dash").style.display = "none"; return; }
   await loadHouses();
   await loadDaily();
