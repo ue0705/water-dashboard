@@ -513,6 +513,9 @@ async function loadBills() {
   if (billsCount > 0) sortedBuckets = sortedBuckets.slice(-billsCount);
   const opts = chartBase();
   opts.scales.y.title = { display: true, text: "度", color: css("--text-muted") };
+  // 帳單期數不多(最多 12-ish),不要讓 Chart.js 自動跳過 label — 每期都要看得到
+  opts.scales.x.ticks.autoSkip = false;
+  opts.scales.x.ticks.maxRotation = 30;
   opts.plugins.tooltip.callbacks = {
     title: (items) => billBucketLabel(sortedBuckets[items[0].dataIndex]),
     label: (item) => {
