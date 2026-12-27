@@ -6,15 +6,15 @@
 // 必須跟 NAS .env 的 WATER_METERS 裡的 id 一致(例:linkou)。
 #define METER_ID "linkou"
 
-// 第一次裝好 sensor 時,從實體水表盤面讀當下度數(m³),填在這。
+// 裝好 sensor 當下的水表度數(m³)。水表不方便讀時,用最近一期帳單的本期指針,
+// 加上之後的估計用量(平均每日用量 × 天數);下一期帳單出來再校正。
 // 之後 ESP32 累加 pulse 都是「baseline + pulses」,斷電重開也是用這個基準。
 // 要重新校準 baseline:改這行後重新燒錄 + 到 NAS 把 NVS 清掉(見 README「重置」節)。
 #define BASELINE_M3 500.000
 
 // ---- 感測器參數 ----
-// YF-B10 (DN20 / 3/4") → 450;YF-S201 (DN15 / 1/2") → 450(近似);
-// YF-B6 (DN10) → 790;其他款看自己的 datasheet。
-#define PULSES_PER_LITER 450u
+// YF-B10(1" / DN25)賣場標示約 476,個體誤差約 ±5%,裝好後用水桶實測校正(見 README)。
+#define PULSES_PER_LITER 476u
 
 // ---- 腳位 ----
 // ESP32-C3 SuperMini:GPIO 10(安全、不是 strap pin);

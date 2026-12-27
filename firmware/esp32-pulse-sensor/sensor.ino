@@ -21,6 +21,8 @@
 // ---------------- 全域狀態 ----------------
 Preferences prefs;                      // NVS(flash)持久化
 volatile uint64_t g_pulse_count = 0;    // 從 NVS 復原後的累積 pulse
+uint64_t g_saved_pulses = 0;            // NVS 裡目前的值,沒變就不重寫(省 flash 壽命)
+portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 unsigned long g_last_nvs_save_ms = 0;   // 上次把 pulse 寫 NVS 的時間
 unsigned long g_last_post_ms = 0;       // 上次成功 POST 的時間
 
@@ -31,26 +33,42 @@ Queued g_queue[QUEUE_SIZE];
 int g_queue_head = 0, g_queue_len = 0;
 
 // ---------------- Pulse 中斷 ----------------
-void IRAM_ATTR onPulse() { g_pulse_count++; }
+void IRAM_ATTR onPulse() {
+  portENTER_CRITICAL_ISR(&g_mux);
+  g_pulse_count++;
+  portEXIT_CRITICAL_ISR(&g_mux);
+}
+
+// 64-bit 在 32-bit CPU 上要分兩次讀,不鎖會讀到一半被中斷改掉
+uint64_t readPulses() {
+  portENTER_CRITICAL(&g_mux);
+  uint64_t p = g_pulse_count;
+  portEXIT_CRITICAL(&g_mux);
+  return p;
+}
 
 // ---------------- NVS ----------------
 void loadFromNvs() {
   prefs.begin("water", /*ro=*/false);
-  g_pulse_count = prefs.getULong64("pulses", 0);
+  g_saved_pulses = prefs.getULong64("pulses", 0);
   prefs.end();
-  Serial.printf("[NVS] 復原累積 pulse = %llu\n", g_pulse_count);
+  g_pulse_count = g_saved_pulses;
+  Serial.printf("[NVS] 復原累積 pulse = %llu\n", g_saved_pulses);
 }
 
 void saveToNvs() {
+  uint64_t p = readPulses();
+  if (p == g_saved_pulses) return;
   prefs.begin("water", false);
-  prefs.putULong64("pulses", g_pulse_count);
+  prefs.putULong64("pulses", p);
   prefs.end();
+  g_saved_pulses = p;
 }
 
 // ---------------- 換算 ----------------
 double cumulativeM3() {
   // 累積 m³ = baseline + (pulses / PULSES_PER_LITER / 1000)
-  return BASELINE_M3 + (double)g_pulse_count / (double)PULSES_PER_LITER / 1000.0;
+  return BASELINE_M3 + (double)readPulses() / (double)PULSES_PER_LITER / 1000.0;
 }
 
 // ---------------- WiFi ----------------
@@ -125,7 +143,7 @@ void setup() {
 
   // 看門狗 30 秒內 loop() 沒跑就重開
   esp_task_wdt_config_t wdt = { .timeout_ms = 30000, .idle_core_mask = 0, .trigger_panic = true };
-  esp_task_wdt_init(&wdt);
+  esp_task_wdt_reconfigure(&wdt);  // Arduino core 3.x 已先初始化,再 init 會失敗並維持預設 5 秒
   esp_task_wdt_add(NULL);
 
   loadFromNvs();
@@ -164,7 +182,7 @@ void loop() {
     if (postIngest(m3)) {
       flushQueue();
     } else {
-      enqueue(g_pulse_count);
+      enqueue(readPulses());
     }
   }
 

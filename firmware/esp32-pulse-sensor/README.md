@@ -15,7 +15,10 @@
 
 ## 接線
 
-YF-B10 共 3 條線:
+YF-B10 是 **1"(DN25)外牙**,約 476 pulse/L、±5%,最低流量 1~2 L/min(各賣場標示不一),
+滴漏和馬桶微漏測不到。本體箭頭要對準水流方向。
+
+共 3 條線:
 
 | YF-B10 線色 | 接到 ESP32 |
 |---|---|
@@ -24,7 +27,9 @@ YF-B10 共 3 條線:
 | 黃(pulse) | `PULSE_PIN`(ESP32-C3 預設 GPIO 10) |
 
 - ESP32 的 USB-C 5V 可以直接餵 YF-B10,不用另外電源
-- YF-B10 是 open-collector,預設啟用 ESP32 內建 pull-up,可免外接 10kΩ
+- **接黃線前先量電壓**:感測器接 5V 和 GND,用電表量黃線對 GND。有些批次內部上拉到 5V,
+  超過 3.3V 就不能直接接 ESP32,要加分壓(黃線串 10kΩ,GPIO 對地 20kΩ)
+- 量不到電壓代表是 open-collector,用韌體啟用的內建 pull-up 即可
 - 長線(>1m)建議在 pulse 線末端並 0.1μF 陶瓷電容濾雜訊
 
 ## 燒錄步驟
@@ -33,8 +38,8 @@ YF-B10 共 3 條線:
 2. clone 這個 repo,打開 `firmware/esp32-pulse-sensor/sensor.ino`
 3. 複製 `config.example.h` → `config.h`,編輯:
    - `METER_ID`:跟 NAS `.env` 的 `WATER_METERS` 裡的 id 一致(例:`linkou`)
-   - `BASELINE_M3`:裝 sensor 當下從實體水表盤面讀到的度數
-   - `PULSES_PER_LITER`:YF-B10 是 `450`;別款看 datasheet
+   - `BASELINE_M3`:裝 sensor 當下的水表度數(讀不到就用帳單指針推估,見 config 註解)
+   - `PULSES_PER_LITER`:YF-B10 先用 `476`,裝好再校正
    - `PULSE_PIN` / `LED_PIN`:依你的 ESP32 板型
    - `DASHBOARD_URL`:內網 NAS IP 加埠 8790
    - `INGEST_TOKEN`:從 NAS 的 `.env` 複製 `INGEST_TOKEN=` 的值
@@ -43,7 +48,7 @@ YF-B10 共 3 條線:
 6. 按上傳 → 開 Serial Monitor @ 115200 看 log:
    ```
    === water-meter pulse sensor 啟動 ===
-   meter_id = linkou · baseline = 500.000 m³ · pulses/L = 450
+   meter_id = linkou · baseline = 500.000 m³ · pulses/L = 476
    [NVS] 復原累積 pulse = 0
    [GPIO] pulse pin = 10 (INPUT_PULLUP, FALLING)
    [WiFi] 連線 your-ssid ... OK
@@ -62,15 +67,21 @@ YF-B10 共 3 條線:
 
 ## 校準
 
-裝好、跑一天之後,看 dashboard 的讀數 vs 實體水表的指針,算誤差:
+水表不方便讀,所以用水桶量:
+
+1. 全家停止用水,記下 Serial Monitor 或 dashboard 的度數
+2. 用已知容量的水桶接水,總共至少 50 L(越多越準),等下一次 POST 再記一次度數
+3. 算新的值:
 
 ```
-誤差% = (dashboard 顯示的 - 實體水表讀出的) / (實體水表這段時間用掉的度數) × 100%
+新 PULSES_PER_LITER = 目前值 × (dashboard 增加的公升數 ÷ 實際接的公升數)
 ```
 
-- 誤差 < 5%:正常,不用改
-- 誤差 5-15%:調 `PULSES_PER_LITER`(例如實際多算 10%,把 450 改成 495)
-- 誤差 > 15%:檢查接線、pulse 線有沒有干擾、水流速是否超出 YF-B10 量程(1-30 L/min)
+例:目前 476,接了 50 L,dashboard 增加 0.053 m³(53 L)→ 476 × 53 ÷ 50 ≈ 505。
+之後每期再跟台水帳單度數比對一次。
+
+**改了係數要一起重置**:把 `BASELINE_M3` 改成 dashboard 目前的度數並清 NVS(見下節)。
+不重置的話,舊 pulse 會用新係數重算,度數可能倒退而被標成「可疑」。
 
 ## 重置 baseline / NVS
 
@@ -93,9 +104,10 @@ YF-B10 共 3 條線:
 |---|---|
 | Serial 一直 `[WiFi] 失敗` | SSID 或密碼錯;家裡 WiFi 不是 2.4 GHz(C3 只支援 2.4) |
 | POST 都是 `401` | `INGEST_TOKEN` 跟 NAS `.env` 對不起來,或 header 格式錯 |
-| POST 都是 `404` | `METER_ID` 跟 NAS 的 `WATER_METERS` 對不上 |
+| POST 都是 `403` | NAS 的 `.env` 還沒設 `INGEST_TOKEN`,設好要重啟容器 |
+| POST 都是 `400` | `METER_ID` 跟 NAS 的 `WATER_METERS` 對不上 |
 | POST 都是 `connect refused` | NAS IP 錯、埠 8790 沒開、NAS 掛了 |
-| LED 慢閃但讀數不動 | 感測器沒轉:水流 < 1 L/min(YF-B10 最低限)或接線鬆 |
+| LED 慢閃但讀數不動 | 感測器沒轉:水流低於 1~2 L/min(YF-B10 最低限)或接線鬆 |
 | 讀數暴衝 | pulse 線接到會 bounce 的腳位(例如 strap pin),改到 GPIO 10 以上 |
 
 ## 跟 gas_camera / taipower-ami 的關係
