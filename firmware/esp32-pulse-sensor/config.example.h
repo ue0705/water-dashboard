@@ -13,13 +13,15 @@
 #define BASELINE_M3 500.000
 
 // ---- 感測器參數 ----
-// YF-B10(1" / DN25)賣場標示約 476,個體誤差約 ±5%,裝好後用水桶實測校正(見 README)。
-#define PULSES_PER_LITER 476u
+// 帝江 B10-S(1" 不鏽鋼):F(Hz) = 10*Q - 5,即每升 600 - 300/Q 個脈衝,流量越小越少。
+// 標示 595 是接近滿流量的值;家用約 10 L/min 時是 570,先用這個,裝好再用水桶校正(見 README)。
+// 黃銅 YF-B10 則約 476。
+#define PULSES_PER_LITER 570u
 
 // ---- 腳位 ----
 // ESP32-C3 SuperMini:GPIO 10(安全、不是 strap pin);
 // ESP32 DevKit V1:GPIO 27 比較穩。
-// 都內建 pull-up,YF 系列 open-collector 輸出相容。
+// B10-S 輸出高電位 >4.7V,一定要先分壓再接進來(見 README 接線)。
 #define PULSE_PIN 10
 #define LED_PIN   8    // ESP32-C3 SuperMini 內建 LED 是 GPIO 8(反相:LOW = 亮)
 
