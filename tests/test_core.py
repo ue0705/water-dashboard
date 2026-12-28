@@ -7,6 +7,7 @@ from water_meter.billing import Tariff
 from water_meter.check import classify
 from water_meter.config import Config
 from water_meter.dashboard import create_app
+from water_meter.fetchers import taiwanwater as tw
 from water_meter.fetchers.taiwanwater import TaiwanwaterFetcher
 from water_meter.fetchers.tpwaterworks import _parse, _parse_date, _extract_token
 from water_meter.service import WaterService
@@ -127,6 +128,38 @@ def test_tpwaterworks_token_and_date():
     assert _extract_token(html) == "abc123"
     assert _parse_date("115/12/01") == date(2026, 12, 1)
     assert _parse_date("2026-12-01") == date(2026, 12, 1)
+
+
+def test_taiwanwater_extract_token_and_guid():
+    html = (
+        '<input name="__RequestVerificationToken" type="hidden" value="tk_xyz" />'
+        '<input name="model.Index" type="hidden" value="dcf630ae-16f8-4fb5-b4dd-335c6a948b57" />'
+    )
+    assert tw._extract_token(html) == "tk_xyz"
+    assert tw._extract_guid(html) == "dcf630ae-16f8-4fb5-b4dd-335c6a948b57"
+
+
+def test_taiwanwater_parse_table():
+    html = """
+    <table class="block_table inquiry_table view"><thead><tr><th>繳費年月</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>2026/12</td><td>20度</td><td>20度</td><td>400元</td><td>400元</td>
+        <td>2026/12/ 1</td><td>已繳</td><td></td><td>2度</td><td>-9.09%</td><td></td>
+        <td>2026/09/01-2026/10/31</td><td><button>檢視</button></td>
+      </tr>
+      <tr>
+        <td>2026/10</td><td>22度</td><td>22度</td><td>440元</td><td>440元</td>
+        <td>2026/10/ 1</td><td>已繳</td><td></td><td>0度</td><td>0.00%</td><td></td>
+        <td>2026/07/01-2026/08/31</td><td><button>檢視</button></td>
+      </tr>
+    </tbody></table>
+    """
+    r = tw._parse(html)
+    assert len(r.bills) == 2
+    b = r.bills[-1]
+    assert b.period_start == date(2026, 9, 1) and b.period_end == date(2026, 10, 31)
+    assert b.usage == 20.0 and b.amount == 400.0 and b.status == "已繳"
 
 
 def test_taiwanwater_fetcher_detects_maintenance(monkeypatch):
