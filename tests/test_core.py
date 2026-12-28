@@ -1,4 +1,7 @@
+import re
+import subprocess
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -205,3 +208,21 @@ def test_bill_fetch_dedup_uses_store(svc):
                             "usage": 20, "amount": 400, "source": "taiwanwater"})
     assert svc.store.find_bill("linkou", "2026-09-01", "2026-10-31") is not None
     assert svc.store.find_bill("linkou", "2026-07-01", "2026-08-31") is None
+
+
+def test_repo_has_no_real_account_numbers():
+    """真實水號只能放 .env;會進 git 的檔案一律用全 0 的假水號。"""
+    root = Path(__file__).resolve().parents[1]
+    names = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root, capture_output=True, text=True, check=True,
+    ).stdout.split("\0")
+    leaks = []
+    for name in filter(None, names):
+        path = root / name
+        if name == "uv.lock" or not path.is_file():
+            continue
+        for m in re.finditer(r"(?<![A-Za-z0-9])[A-Z]{1,2}(\d{8,9})(?!\d)", path.read_text("utf-8", "ignore")):
+            if m.group(1).strip("0"):
+                leaks.append(name)  # 只報檔名,不把水號印進 log
+    assert not leaks, f"疑似真實水號,請改放 .env:{sorted(set(leaks))}"
