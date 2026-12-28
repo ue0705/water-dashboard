@@ -68,6 +68,7 @@ button { font: inherit; color: var(--text-primary); cursor: pointer; }
 .hero h1 { margin: 0; font-size: 22px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
 .hero .ver { font-size: 12px; color: var(--text-muted); margin-left: 8px; }
 .hero .build { font-size: 11px; color: var(--text-muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.hero .repo { font-size: 12px; font-weight: 500; margin-left: 8px; }
 .hero .headline { margin-top: 6px; font-size: 14px; color: var(--text-secondary); }
 .hero .headline b { color: var(--accent); font-size: 16px; }
 .hero-actions { position: absolute; right: 16px; top: 16px; display: flex; gap: 8px; }
@@ -150,6 +151,9 @@ td.num, th.num { text-align: right; }
 @media (max-width: 640px) {
   main { padding: 10px; gap: 10px; }
   .hero { margin: 8px 8px 0; }
+  /* 標題含版本/build/GitHub 會折行:插畫加高,標題移到按鈕下方,免得連結被裁掉 */
+  .hero svg { height: 190px; }
+  .hero .title { left: 16px; right: 16px; top: 56px; }
   .card, .house { padding: 16px; }
   .chart-wrap { height: 260px; }
   table thead { display: none; }
@@ -184,7 +188,7 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
 
 <!-- 頁首:山丘 + 雨雲 + 兩戶房子 + 水波 -->
 <header class="hero">
-  <svg viewBox="0 0 1200 280" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <svg viewBox="0 0 1200 280" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <defs>
       <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" class="sky-top"/><stop offset="1" class="sky-bot"/>
@@ -255,7 +259,7 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
   </svg>
   <div class="title">
     <div class="eyebrow">家庭數位孿生 Digital Twin</div>
-    <h1>用水量儀表板<span class="ver">v{{ version }}</span><span class="build">build {{ build_time }}</span></h1>
+    <h1>用水量儀表板<span class="ver">v{{ version }}</span><span class="build">build {{ build_time }}</span><a class="repo" href="https://github.com/ue0705/water-dashboard" target="_blank" rel="noopener noreferrer" title="在 GitHub 看原始碼(新分頁)">GitHub</a></h1>
     <div class="headline" id="headline">載入中…</div>
   </div>
   <div class="hero-actions">
