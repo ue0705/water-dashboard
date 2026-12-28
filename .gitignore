@@ -7,3 +7,8 @@ data/
 deploy.env
 .DS_Store
 .claude/settings.local.json
+
+# ESP32 韌體的本地設定(含 WiFi 密碼、Ingest token),絕對不進 git
+firmware/*/config.h
+firmware/*/wifi_config.h
+
