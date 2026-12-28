@@ -1,133 +1,182 @@
 # 用水量儀表板(water-meter)
 
-多戶自動抓取的水費/度數儀表板,是家庭數位孿生裡和瓦斯、電並列的「水」:
-每天中午從水公司網站抓新帳單 → 本機 SQLite → 換算每日用量與水費。
+每天中午自動到水公司網站抓帳單,換算每日用量與水費,多戶放在同一頁比較。
+支援台北自來水事業處(北水處)與台灣自來水公司(台水),在家裡的 NAS 上用 Docker 執行。
 
-架構沿用 [gas_camera](https://github.com/ue0705/gas_camera) 與
-[taipower-ami-power-meter-dashboard](https://github.com/ue0705/taipower-ami-power-meter-dashboard):
-Python + Flask + SQLite,Docker 部署在 QNAP NAS,儀表板埠 **8790**(瓦斯 8788、電 8789)。
+這是「家庭數位孿生」的水,另外兩個是瓦斯 [gas_camera](https://github.com/ue0705/gas_camera) 和電 [taipower-ami-power-meter-dashboard](https://github.com/ue0705/taipower-ami-power-meter-dashboard)。
 
-## 支援的水公司
+> 本文件依 [arc42](https://arc42.org/) 架構文件格式編排。想直接用,看[快速開始](#快速開始);更細的設計說明在 [CLAUDE.md](CLAUDE.md)。
 
-| provider | 水公司 | 查詢方式 |
-|---|---|---|
-| `tpwaterworks` | 台北自來水事業處(北水處)| 水號 + 4 碼英數驗證碼(ddddocr 自動解)|
-| `taiwanwater` | 台灣自來水公司(台水)| 水號 + 5 碼數字驗證碼(ddddocr 自動解)|
+## 快速開始
 
-兩家都是離線 OCR,水號本機處理,不送雲端。
-
-## 儀表板功能
-
-- **每戶分頁**:上方切換,每戶各自獨立(資料、水費設定都獨立)
-- **摘要卡片**:目前度數、近 7 天、本月、本期用量與水費、本期預估水費
-- **每日用水圖**:30 天～1 年,兩次抄表間用量平均分攤,以淺色標示「估算」
-- **水表度數走勢圖**(時間軸,跨 4 年都能看)
-- **帳單**:自動抓/匯入的帳單,列出「帳單 vs 試算」差額,校正費率用
-- **讀數紀錄**:可編輯度數/時間/狀態、刪除
-- **抓取紀錄**:每次排程結果,成功失敗一覽
-- **水費設定(每戶)**:基本費、分段累進、水源保育費、污水下水道費
-- **立即抓取**按鈕:強制跑一次
-- 夜間/日間主題
-
-### 抓取排程
-
-- 每天 **中午 12:00** 自動跑一次(可在 `config.toml` 的 `[schedule]` 改)
-- 失敗後在 30、90、240 分鐘後各再試一次
-- 發現新帳單或連續失敗會發 Discord 通知(設 `DISCORD_WEBHOOK_URL`)
-- 帳單以 `(meter_id, period_start, period_end)` 去重,重複抓無害
-
-### 合理性檢查
-
-- 讀數比前一筆小 → **可疑**(水表不會倒退)
-- 平均每天用量超過 `max_per_day`(預設 5 度)→ **待確認**
-- 只有「正常」讀數計入用量與水費
-
-## Mac 開發
+需要 Python 3.12 與 [uv](https://docs.astral.sh/uv/)。
 
 ```bash
 uv sync
-cp .env.example .env               # 改 WATER_METERS 成你自己的水號
-uv run water-meter meters          # 確認設定讀到
-uv run water-meter run --dev       # http://127.0.0.1:8790/
-uv run water-meter fetch           # 立刻抓所有水表
-uv run water-meter fetch linkou    # 只抓一戶
-uv run water-meter add linkou 500  # 手動加讀數(現在時間)
+cp .env.example .env                                   # 把 WATER_METERS 改成你的水號
+uv run --env-file .env water-meter meters              # 確認設定讀得到
+uv run --env-file .env water-meter run --dev           # http://127.0.0.1:8790/
 ```
 
-資料庫在 `data/water.db`(可用 `WATER_DATA_DIR` 改位置)。
+`WATER_METERS` 每戶一段 `id:名稱:provider:水號`,用逗號分隔。`provider` 填 `tpwaterworks`(北水處)或 `taiwanwater`(台水)。
 
-### 從官網清單匯入歷史帳單
+`.env` 已列在 `.gitignore`,**真實水號不要寫進其他檔案**。
 
-兩個水公司網站都有「水費查詢」頁,把結果列表選取複製貼成文字檔,就能一次灌入:
+## 1. 簡介與目標
+
+- 不用自己上網查,帳單每天自動更新
+- 多戶同一頁比較用量與水費
+- 資料留在本機的 SQLite,不依賴雲端服務
+- 預留感測器介面,之後可接流量計看即時用量
+
+儀表板提供:目前度數、近 7 天與本月用量、本期水費試算與預估、每期帳單比較、每日用水圖、度數走勢、讀數與帳單管理、抓取紀錄、每戶獨立的費率設定、日夜主題。
+
+## 2. 架構限制
+
+- Python 3.12,只用 CPU
+- 部署目標是 QNAP NAS 的 Container Station;有 Docker 的機器原則上都能跑
+- 只在家用區域網路使用,**不要直接對外公開**(見[風險](#11-風險與技術負債))
+
+## 3. 情境與範疇
+
+```
+北水處網站 ─┐                       ┌─ 瀏覽器(儀表板)
+            ├─ HTTPS ─▶ water-meter ┤
+台水網站   ─┘           :8790       ├─ Discord 通知(選用)
+流量感測器 ── /api/ingest ─▲        └─ SQLite
+```
+
+水號只會送到對應水公司的查詢頁。
+
+## 4. 解決方案策略
+
+| 面向 | 做法 |
+|---|---|
+| 抓取 | 每家水公司一個 Fetcher;驗證碼用 ddddocr 在本機辨識,最多試 10 次 |
+| 去重 | 同一戶、同一計費期間只存一筆,重複抓無害 |
+| 用量 | 兩次讀數之間平均分攤到每天,以淺色標示「估算」 |
+| 水費 | 基本費 + 分段累進 + 水源保育費 + 污水下水道費,費率每戶可調 |
+| 合理性 | 度數倒退標「可疑」、日均超過上限標「待確認」,兩者都不計入用量 |
+
+## 5. 建構單元視角
+
+```
+src/water_meter/
+  __main__.py      命令列工具
+  config.py        讀 config.toml 與環境變數
+  meters.py        從 WATER_METERS 讀水表登記
+  storage.py       SQLite
+  check.py         讀數合理性檢查
+  usage.py         累積讀數 → 每日用量
+  billing.py       分段累進水費
+  backfill.py      解析官網複製下來的帳單清單
+  scheduler.py     每日排程
+  notify.py        Discord 通知
+  service.py       業務邏輯
+  dashboard.py     Flask API
+  fetchers/        北水處、台水的抓取程式
+  templates/       儀表板網頁
+tests/             自動測試
+```
+
+## 6. 執行時視角
+
+每天 12:00(可在 `config.toml` 改)抓所有水表,之後 30、90、240 分鐘各再跑一次,避開網站短暫維護。有新帳單或第一次失敗時發 Discord 通知。
+
+### 命令列
+
+以下省略 `uv run --env-file .env`:
 
 ```bash
-# 從北水處水費列表(每行「115年12月 250 元 10 度 已繳清」)
-uv run water-meter import-bills yangmingshan ~/yangming.txt \
-    --anchor-end-date 2026-12-01 --anchor-end-reading 300
-# --anchor 兩個值從任一期明細抓:「本期指針」對應 end_reading,該期 period_end 當 anchor-end-date
-# 有錨點時會從明細往前推算每一期的指針,度數走勢圖就不會是空的
+water-meter fetch              # 立刻抓所有水表
+water-meter fetch home_a       # 只抓一戶
+water-meter add home_a 500     # 手動加一筆度數
+water-meter summary            # 印出摘要
+```
 
-# 從台水水費列表(每行含「2026/09/01-2026/10/31」計費期間)
-uv run water-meter import-bills linkou ~/linkou.txt \
+匯入歷史帳單:在水公司的查詢結果頁選取清單、貼成文字檔,再執行:
+
+```bash
+water-meter import-bills home_a bills.txt \
     --anchor-end-date 2026-10-31 --anchor-end-reading 500
 ```
 
-## 正式環境(QNAP NAS + Docker)
+兩個 `anchor` 選填,取自任一期帳單明細的截止日與「本期指針」,用來往前推算各期度數。
 
-```bash
-cp deploy.env.example deploy.env    # 填 NAS 的 SSH 別名、路徑
-./deploy.sh
-```
+### API
 
-`deploy.sh` 會傳程式碼並 `docker compose up -d --build`;NAS 上已有的 `config.toml`、`data/`、`.env` 不會被覆寫。
-
-## 之後接感測器(階段 D)
-
-在 NAS 的 `.env` 設 `INGEST_TOKEN`,重啟容器。感測器定時推送**累積度數**:
-
-```bash
-curl -X POST http://<NAS_IP>:8790/api/ingest \
-  -H "Authorization: Bearer $INGEST_TOKEN" -H "Content-Type: application/json" \
-  -d '{"meter_id": "linkou", "value": 500.5}'
-```
-
-## API(皆帶 `?meter=<id>`,ingest 在 body)
+除了 `/api/version`、`/api/meters` 和 `/api/ingest`,都用 `?meter=<id>` 指定水表。
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/api/meters` | 列出所有水表 |
+| GET | `/api/version` | 版本與 build 時間 |
+| GET | `/api/meters` | 所有水表(水號已遮罩) |
 | GET | `/api/summary` | 摘要 |
 | GET | `/api/daily?days=90` | 每日用量 |
-| GET | `/api/trend?days=365` | 讀數走勢 |
-| GET/POST | `/api/readings` | 讀數列表/新增 |
-| PATCH/DELETE | `/api/readings/<id>` | 編輯/刪除 |
-| POST | `/api/ingest` | 感測器推送(Bearer token) |
-| GET/POST/DELETE | `/api/bills` `/api/bills/<id>` | 帳單 |
-| GET/PUT | `/api/settings` | 水費參數 |
+| GET | `/api/trend?days=365` | 度數走勢 |
+| GET / POST | `/api/readings` | 讀數列表 / 新增 |
+| PATCH / DELETE | `/api/readings/<id>` | 修改 / 刪除讀數 |
+| GET / POST | `/api/bills` | 帳單列表 / 新增 |
+| DELETE | `/api/bills/<id>` | 刪除帳單 |
+| GET / PUT | `/api/settings` | 費率設定 |
 | GET | `/api/fetches` | 抓取紀錄 |
 | POST | `/api/fetch` | 立刻抓取 |
+| POST | `/api/ingest` | 感測器推送累積度數(需 token) |
 
-## 檔案
+感測器推送範例,要先在 `.env` 設定 `INGEST_TOKEN`:
 
+```bash
+curl -X POST http://192.168.1.10:8790/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" -H "Content-Type: application/json" \
+  -d '{"meter_id": "home_a", "value": 500.5}'
 ```
-config.toml                    參數(中文註解)
-src/water_meter/
-  __main__.py                  CLI(run / fetch / add / import-bills / summary / meters)
-  config.py                    讀 config.toml 與環境變數
-  meters.py                    從 WATER_METERS 讀水表登記
-  storage.py                   SQLite(meters / readings / bills / fetches / settings)
-  check.py                     合理性檢查
-  usage.py                     累積讀數 → 每日用量、區間用量
-  billing.py                   分段累進水費
-  backfill.py                  複製貼上的水費列表解析器
-  notify.py                    Discord webhook
-  scheduler.py                 每日中午排程
-  service.py                   業務邏輯(多戶、抓取協調)
-  dashboard.py                 Flask API
-  fetchers/
-    base.py                    BaseFetcher / FetchedBill / FetchError
-    tpwaterworks.py            北水處(水號 + CAPTCHA)
-    taiwanwater.py             台水(等網站恢復)
-  templates/dashboard.html
-tests/
+
+## 7. 部署視角
+
+```bash
+cp deploy.env.example deploy.env    # 填 NAS 的 SSH 別名與路徑
+./deploy.sh
 ```
+
+第一次部署後,要在 NAS 的 `.env` 填入 `WATER_METERS`,再重新啟動容器。NAS 上的 `config.toml`、`.env`、`data/` 之後都不會被覆寫。
+
+## 8. 跨切關注
+
+- **機密**:水號與 token 只放 `.env`,NAS 連線資訊只放 `deploy.env`,都不進 git。測試會擋下疑似真實的水號與內網 IP。
+- **時間**:一律台北時間。
+- **版本**:`pyproject.toml` 與 `src/water_meter/__init__.py` 要一致。
+
+## 9. 架構決策
+
+- **每家水公司寫一個 Fetcher**:兩家網站差異大,用設定檔描述反而更難懂。
+- **本機辨識驗證碼**:不必把資料交給第三方,代價是 Docker 映像較大。
+- **SQLite 單檔**:資料量小,不需要另外架資料庫。
+
+完整紀錄見 [CLAUDE.md](CLAUDE.md#9-架構決策architectural-decisions)。
+
+## 10. 品質需求
+
+```bash
+uv run pytest
+```
+
+- 帳單度數與金額直接取自水公司,不另外計算
+- 單次抓取失敗不影響儀表板,也不影響其他水表
+
+## 11. 風險與技術負債
+
+- **儀表板沒有登入機制**:同網段的人都能讀取、修改、刪除資料,所以不要對外開 port。
+- **網站改版會讓抓取失效**:失敗時會記錄並通知,需要改 Fetcher。
+- **水費試算僅供參考**:預設是台水 13mm 水表的費率,請對照帳單調整。
+- **前端寫死兩個水表 id**:`linkou`、`yangmingshan` 的顏色與排序在 `dashboard.html`,用其他 id 需自行修改。
+
+請只查詢自己的水號,並遵守水公司網站的使用規範。
+
+## 12. 術語
+
+| 詞 | 意思 |
+|---|---|
+| 度 | 立方公尺,等於 1,000 公升 |
+| 水號 | 水公司的用戶編號 |
+| 讀數 / 指針 | 水表上的累積度數 |
+| 本期 | 上次抄表到下次抄表,通常兩個月 |

@@ -1,6 +1,7 @@
 # water-meter 架構文件(arc42)
 
 本文件遵循 [arc42](https://arc42.org/) 架構文件範本。Claude 讀這份就能理解整個專案,不必爬每個檔案。
+使用說明見 [README.md](README.md),部署操作見 [deploy skill](.claude/skills/deploy/SKILL.md)。
 
 ---
 
@@ -11,7 +12,7 @@
 **為什麼**:家庭數位孿生的第三面(瓦斯 8788、電 8789、水 **8790**),與 [gas_camera](https://github.com/ue0705/gas_camera)、[taipower-ami-power-meter-dashboard](https://github.com/ue0705/taipower-ami-power-meter-dashboard) 同一套風格與部署模式。
 
 **核心目標**
-1. 兩戶(陽明山/北水處,林口/台水)共用一頁對照
+1. 兩戶(一戶北水處、一戶台水)共用一頁對照
 2. 自動抓(C 階段);之後接 ESP32 流量計(D 階段)
 3. 離線/低維護:本機 SQLite,無雲端依賴
 
@@ -28,7 +29,7 @@
 | 網路 | NAS 在家庭 LAN,對外只走 HTTPS 爬水公司網站;不開 inbound |
 | 依賴 | uv 管理相依;ddddocr 離線 OCR(帶 ONNX Runtime) |
 | 資料 | SQLite 單檔,無外部 DB |
-| 安全 | `.env` 只在 NAS 落地,權限 600;repo 不含任何 secret 或真實身分 |
+| 安全 | repo 是 **public**。真實水號、token 只放 `.env`,NAS 連線資訊只放 `deploy.env`,兩者都不進 git;範例、測試、文件、commit、PR 一律用假值 |
 | 語言 | 所有 commit/UI/文件/討論一律繁體中文 |
 | 部署 | Mac 上跑 `./deploy.sh`,絕不手動在 NAS 編輯程式碼 |
 
@@ -69,8 +70,8 @@
 | 面向 | 策略 |
 |---|---|
 | 抓取 | 每家水公司一個 `Fetcher`,繼承 `BaseFetcher`,實作 `fetch() -> FetchResult`。CAPTCHA 用 `ddddocr` 離線 OCR,失敗自動重試最多 10 次。 |
-| 排程 | APScheduler,每日 12:00 跑所有 meter;失敗後 +30/+90/+240 分鐘重試。 |
-| 去重 | 帳單以 `(meter_id, period_start, period_end)` UNIQUE,重複抓取無害。 |
+| 排程 | APScheduler,每日 12:00 跑所有 meter;+30/+90/+240 分鐘固定再各跑一次(不論前次成敗,靠去重保證無害)。 |
+| 去重 | 帳單以 `(meter_id, period_start, period_end)` 去重,重複抓取無害。 |
 | 用量換算 | 讀數是累積量;區間用量 = 線性內插後相減;日分攤用於跨多日的抄表間隔。 |
 | 水費試算 | 每戶獨立的 `Tariff`(基本費 + 分段累進 + 水源保育費 + 污水下水道費),雙月抄表時各段上限自動 x2。 |
 | 合理性檢查 | 讀數倒退 → suspect;超過 `max_per_day` → pending;只有 ok 的讀數進入統計。 |
@@ -147,23 +148,23 @@ Fetcher.fetch():                   │
       │                            │
       ▼                            │
 Storage: INSERT bills (dedup on UNIQUE)
-Storage: INSERT reading (from bill end_reading)
+Storage: INSERT reading (帳單有指針時才寫)
 Storage: INSERT fetch log (ok/fail + message)
       │
       ▼
 notify.discord_if_new_or_error()
 ```
 
-失敗則排 +30 / +90 / +240 分鐘的 one-shot 重試 job。
++30 / +90 / +240 分鐘的補跑是固定的 cron job,每天都會執行,不看前次成敗。
 
 ### 6.2 使用者查看儀表板
 
 ```
 Browser GET /         → dashboard.html (Chart.js)
 Browser GET /api/meters → [{ id, name, provider, account_mask }]
-Browser GET /api/summary?meter=linkou
-Browser GET /api/daily?meter=linkou&days=90
-Browser POST /api/fetch { meter_id }  → 立即觸發一次 fetch
+Browser GET /api/summary?meter=<id>
+Browser GET /api/daily?meter=<id>&days=90
+Browser POST /api/fetch?meter=<id>  → 立即觸發一次 fetch
 ```
 
 ---
@@ -201,7 +202,7 @@ Browser POST /api/fetch { meter_id }  → 立即觸發一次 fetch
 | **日誌** | Python `logging`,INFO 級別。Docker logs 可從 Container Station 看。 |
 | **時間** | 全部 Asia/Taipei;ISO 8601 字串進出 API;SQLite 存 TEXT。 |
 | **版本** | `__version__` 單一來源為 `pyproject.toml`,`__init__.py` 手動同步;`BUILD_TIME` 從 Dockerfile ARG 注入。 |
-| **安全** | 所有秘密走 `.env`(永不進 repo);API `/api/ingest` 用 Bearer token;公開查詢頁不打 auth。 |
+| **安全** | 所有秘密走 `.env`(永不進 repo);API `/api/ingest` 用 Bearer token,未設 `INGEST_TOKEN` 時回 403。`test_repo_has_no_real_identifiers` 會擋下疑似真實水號與內網 IP。 |
 | **去重** | 帳單 `UNIQUE(meter_id, period_start, period_end)`,讀數以 `(meter_id, ts)` 近似去重。 |
 | **i18n** | 全繁中。 |
 
@@ -227,6 +228,9 @@ PR 來自 taipower #3 的綠色插畫風。使用者的主要需求是「比較�
 **ADR-006:Mac → NAS 單向 deploy**
 不在 NAS 手動改,也不接 GitHub Actions 自動 deploy。原因:single-user,偶爾改,希望變更可見且可回滾。
 
+**ADR-007:真實識別資料不進 git**
+初期曾把真實水號寫進範例與測試,事後改寫歷史並重建 repo。現在水號只放 `.env`,範例用全 0 假值,並由測試把關。代價:換環境要自己填 `.env`。
+
 ---
 
 ## 10. 品質需求(Quality Requirements)
@@ -235,7 +239,7 @@ PR 來自 taipower #3 的綠色插畫風。使用者的主要需求是「比較�
 |---|---|
 | **可用性** | 99% dashboard up。單次 fetch 失敗 OK,重試機制補。 |
 | **準確性** | 帳單度數與水公司一致(dedup + 直接解析,無計算);估算水費與帳單差 < 5%(靠使用者校正費率)。 |
-| **效能** | Fetch < 10 秒/戶(含 CAPTCHA 重試);API p95 < 200ms;dashboard FCP < 1s(本機 LAN)。 |
+| **效能** | Fetch 目標 < 10 秒/戶(含 CAPTCHA 重試);API p95 < 200ms;dashboard FCP < 1s(本機 LAN)。 |
 | **維護性** | 單人半年回來看也能動;模組 < 200 行;繁中註解 + arc42。 |
 | **可觀測性** | 每次 fetch 寫 log;`/api/version` 可核對剛 deploy 的 build time。 |
 
@@ -248,12 +252,14 @@ PR 來自 taipower #3 的綠色插畫風。使用者的主要需求是「比較�
 | 水公司網站改版 | CSRF 欄位名、CAPTCHA 格式、表格 class 都可能變 | 解析失敗時走到 fallback;Discord 會告警 |
 | CAPTCHA 加強 | 若換成 reCAPTCHA / slide puzzle,ddddocr 搞不定 | 要改走人工補填 + 增加前端表單;目前沒發生 |
 | 台水 e 櫃台維護 | 這類政府網站偶有數週維護 | Fetcher 偵測維護頁回 FetchError,不會 crash 排程 |
+| 儀表板 API 無登入 | 除 `/api/ingest` 外,同網段任何人都能讀取、修改、刪除資料 | 只在家用 LAN 使用,不要對外開 port 或掛反向代理 |
 | Image 肥(534MB) | 主要來自 ddddocr → onnxruntime + opencv-python-headless | 多階段 build + 清 cache 已處理;再瘦要拆 OCR sidecar |
 | 水表口徑不同 | 預設費率是 13mm;大口徑的基本費較高,估算水費會偏低 | 使用者在 UI「設定」調整,不動 code |
 
 **技術負債**
 - `inspect-taiwanwater` 這個 CLI 命令還沒做(本來要收集維護後的頁面樣本)
 - 單期帳單明細(本期/上期指針的真實讀數)還沒抓;目前靠 `chain_readings` 推算
+- 前端把 `linkou` / `yangmingshan` 兩個水表 id 的顏色與排序寫死,別人套用要改 `dashboard.html`
 - 沒 CI;依賴 `uv run pytest` 手動跑
 
 ---
