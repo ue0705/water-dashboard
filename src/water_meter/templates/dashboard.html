@@ -63,9 +63,11 @@ button { font: inherit; color: var(--text-primary); cursor: pointer; }
 /* 頁首插畫 ---------------------------------------------------- */
 .hero { position: relative; background: var(--surface); margin: 16px 16px 0; border-radius: var(--card-radius); overflow: hidden; border: 1px solid var(--border); }
 .hero svg { display: block; width: 100%; height: auto; }
-.hero .title { position: absolute; left: 24px; top: 20px; right: 24px; }
+.hero .title { position: absolute; left: 24px; top: 16px; right: 24px; }
+.hero .eyebrow { font-size: 12px; font-weight: 500; color: var(--text-muted); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px; }
 .hero h1 { margin: 0; font-size: 22px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
 .hero .ver { font-size: 12px; color: var(--text-muted); margin-left: 8px; }
+.hero .build { font-size: 11px; color: var(--text-muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
 .hero .headline { margin-top: 6px; font-size: 14px; color: var(--text-secondary); }
 .hero .headline b { color: var(--accent); font-size: 16px; }
 .hero-actions { position: absolute; right: 16px; top: 16px; display: flex; gap: 8px; }
@@ -252,7 +254,8 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
     </style>
   </svg>
   <div class="title">
-    <h1>用水量儀表板<span class="ver">v{{ version }}</span></h1>
+    <div class="eyebrow">家庭數位孿生 Digital Twin</div>
+    <h1>用水量儀表板<span class="ver">v{{ version }}</span><span class="build">build {{ build_time }}</span></h1>
     <div class="headline" id="headline">載入中…</div>
   </div>
   <div class="hero-actions">
@@ -280,6 +283,8 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
           <button class="btn small" data-days="90" aria-pressed="true">90 天</button>
           <button class="btn small" data-days="180">180 天</button>
           <button class="btn small" data-days="365">1 年</button>
+          <button class="btn small" data-days="730">2 年</button>
+          <button class="btn small" data-days="9999">全部</button>
         </div>
         <span class="spacer"></span>
         <span class="hint">淺色 = 兩次抄表之間估算</span>
@@ -288,10 +293,18 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
       <div style="margin-top:10px;font-size:13px;color:var(--text-secondary)" id="daily-legend"></div>
     </section>
 
-    <!-- 近期帳單比較 -->
+    <!-- 帳單度數與金額 -->
     <section class="card">
-      <h2>近期帳單比較 <span class="hint">同月份對應期,兩戶並排看消費差異</span></h2>
-      <div class="chart-wrap" style="height:260px"><canvas id="bills-chart"></canvas></div>
+      <h2>每期帳單用量
+        <div class="ranges" id="bill-ranges">
+          <button class="btn small" data-count="6">1 年</button>
+          <button class="btn small" data-count="12" aria-pressed="true">2 年</button>
+          <button class="btn small" data-count="0">全部</button>
+        </div>
+        <span class="spacer"></span>
+        <span class="hint">每一期是雙月帳單;以計費期間為橫軸,兩戶同期並排</span>
+      </h2>
+      <div class="chart-wrap" style="height:280px"><canvas id="bills-chart"></canvas></div>
     </section>
 
     <!-- 詳情(切戶看讀數、帳單、抓取紀錄、設定) -->
@@ -353,7 +366,7 @@ const WEEK = "一二三四五六日";
 const STATUS = { ok: "正常", pending: "待確認", suspect: "可疑" };
 const SOURCE = { manual: "手動", bill: "帳單", sensor: "感測器", tpwaterworks: "北水處", taiwanwater: "台水" };
 
-let meters = [], activeMeter = null, dailyDays = 90, dailyChart, billsChart;
+let meters = [], activeMeter = null, dailyDays = 90, billsCount = 12, dailyChart, billsChart;
 
 async function api(path, body) {
   const opts = body ? { method: body.method || "POST", headers: { "Content-Type": "application/json" }, body: body.json ? JSON.stringify(body.json) : undefined } : {};
@@ -481,25 +494,44 @@ async function loadDaily() {
     + '<span style="color:var(--text-muted)"><span class="legend-swatch" style="background:var(--surface-2);border:1px solid var(--border)"></span>週末</span>';
 }
 
+// 把一筆帳單的 period_end 歸到「雙月桶」:1-2月/3-4月/.../11-12月,
+// 兩戶若計費日各差一個月(例 一戶 end 1 月中、另一戶 end 2 月初)也會落在同一桶。
+function billBucket(endDateStr) {
+  const [y, m] = endDateStr.split("-").map(Number);
+  let even = m + (m % 2 === 0 ? 0 : 1);  // 奇月進位到下一個偶月
+  let year = y;
+  if (even > 12) { even = 2; year += 1; }
+  return `${year}-${String(even).padStart(2, "0")}`;
+}
+function billBucketLabel(key) {
+  const [y, m] = key.split("-").map(Number);
+  return `${y}/${m - 1}-${m}月`;
+}
+
 async function loadBills() {
   const all = await Promise.all(meters.map(m => api(q("/api/bills", m.id))));
-  // 以 period_end 月份為 x 軸對應(兩戶同月份的放一起)
-  const months = new Set();
-  all.forEach(rows => rows.forEach(b => months.add(b.period_end.slice(0, 7))));
-  const sortedMonths = [...months].sort().slice(-12);
+  const buckets = new Set();
+  all.forEach(rows => rows.forEach(b => buckets.add(billBucket(b.period_end))));
+  let sortedBuckets = [...buckets].sort();
+  if (billsCount > 0) sortedBuckets = sortedBuckets.slice(-billsCount);
   const opts = chartBase();
   opts.scales.y.title = { display: true, text: "度", color: css("--text-muted") };
+  // 帳單期數不多(最多 12-ish),不要讓 Chart.js 自動跳過 label — 每期都要看得到
+  opts.scales.x.ticks.autoSkip = false;
+  opts.scales.x.ticks.maxRotation = 30;
   opts.plugins.tooltip.callbacks = {
+    title: (items) => billBucketLabel(sortedBuckets[items[0].dataIndex]),
     label: (item) => {
       const m = meters[item.datasetIndex];
-      const row = all[item.datasetIndex].find(b => b.period_end.slice(0, 7) === sortedMonths[item.dataIndex]);
-      return row ? `${m.name}: ${fmt(row.usage, 0)} 度 · ${money(row.amount)}` : `${m.name}: —`;
+      const row = all[item.datasetIndex].find(b => billBucket(b.period_end) === sortedBuckets[item.dataIndex]);
+      if (!row) return `${m.name}: —`;
+      return `${m.name}: ${fmt(row.usage, 0)} 度 · ${money(row.amount)}  (${row.period_start}～${row.period_end})`;
     },
   };
   const datasets = meters.map((m, i) => ({
     label: m.name,
-    data: sortedMonths.map(mo => {
-      const row = all[i].find(b => b.period_end.slice(0, 7) === mo);
+    data: sortedBuckets.map(key => {
+      const row = all[i].find(b => billBucket(b.period_end) === key);
       return row?.usage ?? null;
     }),
     backgroundColor: meterColor(m.id),
@@ -507,7 +539,11 @@ async function loadBills() {
     categoryPercentage: 0.75, barPercentage: 0.95, maxBarThickness: 36,
   }));
   if (billsChart) billsChart.destroy();
-  billsChart = new Chart($("#bills-chart"), { type: "bar", data: { labels: sortedMonths, datasets }, options: opts });
+  billsChart = new Chart($("#bills-chart"), {
+    type: "bar",
+    data: { labels: sortedBuckets.map(billBucketLabel), datasets },
+    options: opts,
+  });
 }
 
 async function loadDetails() {
@@ -565,6 +601,8 @@ function selectMeter(m) {
 
 async function init() {
   meters = await (await fetch("/api/meters")).json();
+  // 林口排在主位(左/第一分頁),因為未來流量感測器會先裝在那;其餘維持原本順序
+  meters.sort((a, b) => (b.id === "linkou") - (a.id === "linkou"));
   if (!meters.length) { $("#setup").hidden = false; $("#dash").style.display = "none"; return; }
   await loadHouses();
   await loadDaily();
@@ -639,6 +677,13 @@ $("#ranges").addEventListener("click", (e) => {
   dailyDays = +d;
   $("#ranges").querySelectorAll("[data-days]").forEach(b => b.setAttribute("aria-pressed", b === e.target));
   loadDaily();
+});
+
+$("#bill-ranges").addEventListener("click", (e) => {
+  const c = e.target.dataset.count; if (c === undefined) return;
+  billsCount = +c;
+  $("#bill-ranges").querySelectorAll("[data-count]").forEach(b => b.setAttribute("aria-pressed", b === e.target));
+  loadBills();
 });
 
 $("#fetch-btn").addEventListener("click", async () => {

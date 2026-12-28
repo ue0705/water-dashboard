@@ -1,10 +1,21 @@
 import hmac
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from flask import Flask, abort, jsonify, render_template, request
 
 from . import __build_time__, __version__
 from .service import WaterService
+
+_TAIPEI = timezone(timedelta(hours=8))
+
+
+def _build_time_local() -> str:
+    """BUILD_TIME 是 UTC ISO (e.g. 2026-12-22T10:50:00Z);轉成台北 YYYY-MM-DD HH:MM。"""
+    try:
+        return datetime.strptime(__build_time__, "%Y-%m-%dT%H:%M:%SZ") \
+            .replace(tzinfo=timezone.utc).astimezone(_TAIPEI).strftime("%Y-%m-%d %H:%M")
+    except (ValueError, TypeError):
+        return __build_time__
 
 
 def create_app(svc: WaterService) -> Flask:
@@ -27,7 +38,7 @@ def create_app(svc: WaterService) -> Flask:
 
     @app.get("/")
     def index():
-        return render_template("dashboard.html", version=__version__)
+        return render_template("dashboard.html", version=__version__, build_time=_build_time_local())
 
     @app.get("/api/version")
     def version():
