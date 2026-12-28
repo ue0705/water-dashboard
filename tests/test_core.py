@@ -210,8 +210,8 @@ def test_bill_fetch_dedup_uses_store(svc):
     assert svc.store.find_bill("linkou", "2026-07-01", "2026-08-31") is None
 
 
-def test_repo_has_no_real_account_numbers():
-    """真實水號只能放 .env;會進 git 的檔案一律用全 0 的假水號。"""
+def test_repo_has_no_real_identifiers():
+    """真實水號、內網 IP 不進 git;範例一律用假值。"""
     root = Path(__file__).resolve().parents[1]
     names = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -225,4 +225,8 @@ def test_repo_has_no_real_account_numbers():
         for m in re.finditer(r"(?<![A-Za-z0-9])[A-Z]{1,2}(\d{8,9})(?!\d)", path.read_text("utf-8", "ignore")):
             if m.group(1).strip("0"):
                 leaks.append(name)  # 只報檔名,不把水號印進 log
-    assert not leaks, f"疑似真實水號,請改放 .env:{sorted(set(leaks))}"
+        # 內網位址只放 deploy.env;文件一律用 192.168.1.10
+        text = path.read_text("utf-8", "ignore")
+        if set(re.findall(r"192\.168\.\d+\.\d+", text)) - {"192.168.1.10"}:
+            leaks.append(name)
+    assert not leaks, f"疑似真實水號或內網 IP,請改放 .env / deploy.env:{sorted(set(leaks))}"
