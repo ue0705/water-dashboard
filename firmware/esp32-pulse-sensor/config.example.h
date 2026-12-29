@@ -9,7 +9,7 @@
 // 裝好 sensor 當下的水表度數(m³)。水表不方便讀時,用最近一期帳單的本期指針,
 // 加上之後的估計用量(平均每日用量 × 天數);下一期帳單出來再校正。
 // 之後 ESP32 累加 pulse 都是「baseline + pulses」,斷電重開也是用這個基準。
-// 要重新校準 baseline:改這行後重新燒錄 + 到 NAS 把 NVS 清掉(見 README「重置」節)。
+// 要重新校準 baseline:改這行並清掉 ESP32 的 NVS,再重新燒錄(見 README「重置」節)。
 #define BASELINE_M3 500.000
 
 // ---- 感測器參數 ----
@@ -19,11 +19,11 @@
 #define PULSES_PER_LITER 570u
 
 // ---- 腳位 ----
-// ESP32-C3 SuperMini:GPIO 10(安全、不是 strap pin);
-// ESP32 DevKit V1:GPIO 27 比較穩。
-// B10-S 輸出高電位 >4.7V,一定要先分壓再接進來(見 README 接線)。
-#define PULSE_PIN 10
-#define LED_PIN   8    // ESP32-C3 SuperMini 內建 LED 是 GPIO 8(反相:LOW = 亮)
+// M5Stack Atom Lite:訊號接底部排母標示 G22 的孔。
+// B10-S 輸出高電位 >4.7V,一定要先經過電平轉換模組再接進來(見 README 接線)。
+#define PULSE_PIN      22
+#define LED_PIN        27   // 內建 SK6812 RGB LED
+#define LED_BRIGHTNESS 16   // 0~255,裝在天花板裡不用太亮
 
 // ---- 上傳週期 ----
 // 5 分鐘一次夠用(24 小時 = 288 筆,SQLite 一年 ~10 萬筆,無壓力)
