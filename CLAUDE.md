@@ -60,7 +60,7 @@
 ```
 
 **外部介面**
-- **出**:兩家水公司水費查詢端點(需要 CSRF token + CAPTCHA)、Discord webhook(選用)
+- **出**:兩家水公司水費查詢端點(需要 CSRF token + CAPTCHA)、經濟部水利署開放資料(水庫水情,免金鑰)、Discord webhook(選用)
 - **入**:使用者瀏覽器(dashboard UI)、未來 ESP32 流量計 `/api/ingest`
 
 ---
@@ -75,6 +75,7 @@
 | 用量換算 | 讀數是累積量;區間用量 = 線性內插後相減;日分攤用於跨多日的抄表間隔。 |
 | 水費試算 | 每戶獨立的 `Tariff`(基本費 + 分段累進 + 水源保育費 + 污水下水道費),雙月抄表時各段上限自動 x2。 |
 | 合理性檢查 | 讀數倒退 → suspect;超過 `max_per_day` → pending;只有 ok 的讀數進入統計。 |
+| 水庫水情 | 開頁時才抓,成功快取 30 分鐘、失敗 5 分鐘後再試;最後成功值存 `settings`,站方掛掉時顯示舊值並標示。 |
 | 前端 | 單一 HTML + Chart.js,兩戶同頁,綠色插畫風,行動裝置響應式。 |
 
 ---
@@ -118,6 +119,7 @@
 | `usage.py` | 累積讀數 → 每日用量 / 區間用量(含線性內插、估算標記) |
 | `billing.py` | 分段累進水費計算、月份加法(月底 clamp) |
 | `backfill.py` | 官網複製貼上的水費清單解析器 + 讀數鏈式回推 |
+| `reservoir.py` | 石門/翡翠水庫:水利署開放資料解析 + 快取 |
 | `notify.py` | Discord webhook(silent if no URL) |
 | `scheduler.py` | APScheduler Asia/Taipei 時區 cron + 重試 |
 | `service.py` | `WaterService`:多戶資料協調、`fetch_now()` 編排 |
@@ -162,6 +164,7 @@ notify.discord_if_new_or_error()
 ```
 Browser GET /         → dashboard.html (Chart.js)
 Browser GET /api/meters → [{ id, name, provider, account_mask }]
+Browser GET /api/reservoirs → { items: [{ id, percent, volume, … }], stale }
 Browser GET /api/summary?meter=<id>
 Browser GET /api/daily?meter=<id>&days=90
 Browser POST /api/fetch?meter=<id>  → 立即觸發一次 fetch
@@ -230,6 +233,9 @@ PR 來自 taipower #3 的綠色插畫風。使用者的主要需求是「比較�
 
 **ADR-007:真實識別資料不進 git**
 初期曾把真實水號寫進範例與測試,事後改寫歷史並重建 repo。現在水號只放 `.env`,範例用全 0 假值,並由測試把關。代價:換環境要自己填 `.env`。
+
+**ADR-008:水庫資料直接用水利署開放資料**
+不抓 water.taiwanstat.com(它也是轉用水利署資料,且更新較慢),也不碰有機器人防護的 fhy.wra.gov.tw。代價:兩座水庫與供水對象寫死在 `reservoir.py`,插畫寫死在 `dashboard.html`。
 
 ---
 

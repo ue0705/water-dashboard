@@ -29,6 +29,8 @@ uv run --env-file .env water-meter run --dev           # http://127.0.0.1:8790/
 - 資料留在本機的 SQLite,不依賴雲端服務
 - 預留感測器介面,之後可接流量計看即時用量
 
+頁首畫出石門、翡翠兩座水庫,水面高度就是目前蓄水率,並顯示蓄水量、水位、單日進出水與集水區雨量(經濟部水利署開放資料,免金鑰)。
+
 儀表板提供:目前度數、近 7 天與本月用量、本期水費試算與預估、每期帳單比較、每日用水圖、度數走勢、讀數與帳單管理、抓取紀錄、每戶獨立的費率設定、日夜主題。
 
 ## 2. 架構限制
@@ -69,6 +71,7 @@ src/water_meter/
   check.py         讀數合理性檢查
   usage.py         累積讀數 → 每日用量
   billing.py       分段累進水費
+  reservoir.py     水庫蓄水量(水利署開放資料)
   backfill.py      解析官網複製下來的帳單清單
   scheduler.py     每日排程
   notify.py        Discord 通知
@@ -105,12 +108,13 @@ water-meter import-bills home_a bills.txt \
 
 ### API
 
-除了 `/api/version`、`/api/meters` 和 `/api/ingest`,都用 `?meter=<id>` 指定水表。
+除了 `/api/version`、`/api/meters`、`/api/reservoirs` 和 `/api/ingest`,都用 `?meter=<id>` 指定水表。
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
 | GET | `/api/version` | 版本與 build 時間 |
 | GET | `/api/meters` | 所有水表(水號已遮罩) |
+| GET | `/api/reservoirs` | 石門、翡翠水庫蓄水量 |
 | GET | `/api/summary` | 摘要 |
 | GET | `/api/daily?days=90` | 每日用量 |
 | GET | `/api/trend?days=365` | 度數走勢 |
