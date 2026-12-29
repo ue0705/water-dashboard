@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Flask, abort, jsonify, render_template, request
 
 from . import __build_time__, __version__
+from .reservoir import ReservoirCache
 from .service import WaterService
 
 _TAIPEI = timezone(timedelta(hours=8))
@@ -20,6 +21,7 @@ def _build_time_local() -> str:
 
 def create_app(svc: WaterService) -> Flask:
     app = Flask(__name__)
+    reservoirs = ReservoirCache(svc.store)
 
     def bad(msg: str, code: int = 400):
         return jsonify({"error": msg}), code
@@ -48,6 +50,10 @@ def create_app(svc: WaterService) -> Flask:
     def meters():
         return jsonify([{"id": m.id, "name": m.name, "provider": m.provider,
                          "provider_name": m.provider_name, "account": m.mask()} for m in svc.meters])
+
+    @app.get("/api/reservoirs")
+    def get_reservoirs():
+        return jsonify(reservoirs.get())
 
     @app.get("/api/summary")
     def summary():

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from water_meter import backfill, billing, meters, usage
+from water_meter import backfill, billing, meters, reservoir, usage
 from water_meter.billing import Tariff
 from water_meter.check import classify
 from water_meter.config import Config
@@ -208,6 +208,48 @@ def test_bill_fetch_dedup_uses_store(svc):
                             "usage": 20, "amount": 400, "source": "taiwanwater"})
     assert svc.store.find_bill("linkou", "2026-09-01", "2026-10-31") is not None
     assert svc.store.find_bill("linkou", "2026-07-01", "2026-08-31") is None
+
+
+def _reservoir_rows():
+    rt = [{"reservoiridentifier": c, "observationtime": t, "effectivewaterstoragecapacity": v,
+           "waterlevel": "100", "accumulaterainfallincatchment": ""}
+          for c, t, v in [("10201", "2026-01-02T09:00:00", "1010"), ("10201", "2026-01-02T08:00:00", "500"),
+                          ("10201", "2026-01-02T10:00:00", ""), ("10205", "2026-01-02T09:00:00", "750")]]
+    daily = [{"reservoiridentifier": c, "datetime": "2026-01-01T00:00:00", "capacity": "1000",
+              "nwlmax": "120", "inflow": i, "outflowtotal": "30"} for c, i in [("10201", "20"), ("10205", "")]]
+    return rt, daily
+
+
+def test_reservoir_parse_uses_latest_valid_row():
+    shimen, feitsui = reservoir.parse(*_reservoir_rows())
+    assert shimen["ts"] == "2026-01-02T09:00:00"  # 略過較新但空白的一筆
+    assert shimen["percent"] == 100 and shimen["volume"] == 1010  # 百分比封頂,蓄水量照實
+    assert shimen["net"] == -10 and shimen["rain"] is None
+    assert feitsui["percent"] == 75 and feitsui["net"] is None
+    assert reservoir.parse([], [])[0]["percent"] is None
+
+
+def test_reservoir_api_caches_and_falls_back(svc, monkeypatch):
+    calls = []
+
+    def ok():
+        calls.append(1)
+        return reservoir.parse(*_reservoir_rows())
+
+    def down():
+        raise reservoir.httpx.ConnectError("down")
+
+    monkeypatch.setattr(reservoir, "_download", down)
+    assert create_app(svc).test_client().get("/api/reservoirs").json == {"items": [], "stale": True}
+    monkeypatch.setattr(reservoir, "_download", ok)
+    c = create_app(svc).test_client()
+    assert c.get("/api/reservoirs").json["stale"] is False
+    c.get("/api/reservoirs")
+    assert len(calls) == 1
+    # 重啟後站方掛掉:用 DB 裡上一次的值
+    monkeypatch.setattr(reservoir, "_download", down)
+    d = create_app(svc).test_client().get("/api/reservoirs").json
+    assert d["stale"] is True and d["items"][1]["percent"] == 75
 
 
 def test_repo_has_no_real_identifiers():

@@ -61,9 +61,38 @@ a { color: var(--accent); }
 button { font: inherit; color: var(--text-primary); cursor: pointer; }
 
 /* 頁首插畫 ---------------------------------------------------- */
-.hero { position: relative; background: var(--surface); margin: 16px 16px 0; border-radius: var(--card-radius); overflow: hidden; border: 1px solid var(--border); }
-.hero svg { display: block; width: 100%; height: auto; }
-.hero .title { position: absolute; left: 24px; top: 16px; right: 24px; }
+.hero {
+  --sky-a: #bfe3f7; --sky-b: #eef7ee; --hill-far: #b5d6c4; --hill-mid: #8fc0a1; --land: #5e9c74; --land-deep: #3f7a57;
+  --bed: #4f6b5c; --water-a: #3fa9dc; --water-b: #11578f; --dam: #e4e8e3; --dam-shade: #b9c2ba; --ink: #163020;
+  position: relative; margin: 16px 16px 0; border-radius: var(--card-radius); overflow: hidden;
+  border: 1px solid var(--border); background: linear-gradient(var(--sky-a), var(--sky-b) 62%);
+}
+:root[data-theme="dark"] .hero {
+  --sky-a: #0a1c33; --sky-b: #14344a; --hill-far: #1d4348; --hill-mid: #1c4a3c; --land: #1d5138; --land-deep: #123a27;
+  --bed: #2a4035; --water-a: #2586bd; --water-b: #0b3b69; --dam: #93a39b; --dam-shade: #6a7a72; --ink: #071209;
+}
+.hero-top { position: relative; z-index: 1; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 24px 0; }
+/* 天空上的字用主要/次要文字色,淡色在藍底上對比不足 */
+.hero .hero-top .eyebrow, .hero .hero-top .ver, .hero .hero-top .build { color: var(--text-secondary); }
+.reservoirs { display: grid; grid-template-columns: 1fr 1fr; margin-top: -34px; }
+.reservoir { min-width: 0; display: flex; flex-direction: column; }
+.reservoir svg { display: block; width: 100%; height: auto; }
+.reservoir .level { transform: translateY(170px); transition: transform 1.6s cubic-bezier(.2,.7,.2,1); }
+.reservoir .pct { font-size: 58px; font-weight: 700; fill: #fff; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.reservoir .rain { display: none; }
+.reservoir.raining .rain { display: block; }
+.res-info { flex: 1; background: var(--surface); padding: 14px 24px 16px; }
+.reservoir + .reservoir .res-info { border-left: 1px solid var(--border); }
+.res-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.res-head h2 { margin: 0; font-size: 18px; font-weight: 700; }
+.res-head span { font-size: 12px; color: var(--text-secondary); }
+.res-stats { display: grid; grid-template-columns: 1.5fr 1fr 1.2fr 1fr; gap: 10px 16px; margin: 10px 0 0; }
+.res-stats dt { font-size: 12px; color: var(--text-secondary); }
+.res-stats dd { margin: 2px 0 0; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.res-stats dd small { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+.res-stats .sub { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.res-source { background: var(--surface); border-top: 1px solid var(--border); padding: 8px 24px; font-size: 12px; color: var(--text-secondary); }
+@media (max-width: 1000px) { .reservoirs { margin-top: 0; } .res-stats { grid-template-columns: 1fr 1fr; } }
 .hero .eyebrow { font-size: 12px; font-weight: 500; color: var(--text-muted); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px; }
 .hero h1 { margin: 0; font-size: 22px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; }
 .hero .ver { font-size: 12px; color: var(--text-muted); margin-left: 8px; }
@@ -71,7 +100,7 @@ button { font: inherit; color: var(--text-primary); cursor: pointer; }
 .hero .repo { font-size: 12px; font-weight: 500; margin-left: 8px; }
 .hero .headline { margin-top: 6px; font-size: 14px; color: var(--text-secondary); }
 .hero .headline b { color: var(--accent); font-size: 16px; }
-.hero-actions { position: absolute; right: 16px; top: 16px; display: flex; gap: 8px; }
+.hero-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
 /* 藥丸按鈕 ----------------------------------------------------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); font-weight: 500; transition: background .15s; }
@@ -81,6 +110,8 @@ button { font: inherit; color: var(--text-primary); cursor: pointer; }
 .btn.small { min-height: 36px; padding: 0 14px; font-size: 13px; }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+:root[data-theme="light"] .dark-only, :root[data-theme="dark"] .light-only { display: none; }
 
 /* 版面網格 ----------------------------------------------------- */
 main { max-width: 1240px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: var(--card-gap); }
@@ -151,9 +182,15 @@ td.num, th.num { text-align: right; }
 @media (max-width: 640px) {
   main { padding: 10px; gap: 10px; }
   .hero { margin: 8px 8px 0; }
-  /* 標題含版本/build/GitHub 會折行:插畫加高,標題移到按鈕下方,免得連結被裁掉 */
-  .hero svg { height: 190px; }
-  .hero .title { left: 16px; right: 16px; top: 56px; }
+  .hero-top { flex-direction: column-reverse; gap: 10px; padding: 12px 16px 0; }
+  .hero-actions { align-self: flex-end; }
+  .reservoirs { margin-top: 4px; }
+  .reservoir .pct { font-size: 84px; }
+  .res-info { padding: 12px 12px 14px; }
+  .res-head h2 { font-size: 16px; }
+  .res-stats { grid-template-columns: 1fr; gap: 8px; }
+  .res-stats dd { font-size: 16px; }
+  .res-source { padding: 8px 12px; }
   .card, .house { padding: 16px; }
   .chart-wrap { height: 260px; }
   table thead { display: none; }
@@ -173,6 +210,9 @@ td.num, th.num { text-align: right; }
 .rain-drop:nth-child(2) { animation-delay: 0.6s; }
 .rain-drop:nth-child(3) { animation-delay: 1.3s; }
 .rain-drop:nth-child(4) { animation-delay: 2.0s; }
+@keyframes wave { to { transform: translateX(-120px); } }
+.wave { animation: wave 7s linear infinite; }
+.wave.back { animation-duration: 11s; }
 .star { animation: twinkle 3s ease-in-out infinite; }
 .star:nth-child(2n) { animation-delay: 1s; }
 .star:nth-child(3n) { animation-delay: 2s; }
@@ -186,86 +226,90 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
 </head>
 <body>
 
-<!-- 頁首:山丘 + 雨雲 + 兩戶房子 + 水波 -->
+<!-- 頁首:兩座水庫剖面,水面高度 = 蓄水率。石門是土石壩、翡翠是混凝土拱壩,所以壩體畫法不同 -->
 <header class="hero">
-  <svg viewBox="0 0 1200 280" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-    <defs>
-      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" class="sky-top"/><stop offset="1" class="sky-bot"/>
-      </linearGradient>
-      <style>
-        .sky-top { stop-color: #cfe9f8; } .sky-bot { stop-color: #e8f3ea; }
-        :root[data-theme="dark"] .sky-top { stop-color: #0d2439; } :root[data-theme="dark"] .sky-bot { stop-color: #0b1f12; }
-      </style>
-    </defs>
-    <rect width="1200" height="280" fill="url(#sky)"/>
-    <!-- 月亮/太陽 -->
-    <circle cx="1040" cy="78" r="38" fill="#ffd888" class="light-only"/>
-    <circle cx="1040" cy="78" r="32" fill="#d8e4e8" class="dark-only"/>
-    <!-- 星星(夜) -->
-    <g class="dark-only" fill="#e8f0ea">
-      <circle class="star" cx="140" cy="60" r="1.6"/><circle class="star" cx="260" cy="36" r="1.2"/><circle class="star" cx="360" cy="90" r="1.5"/>
-      <circle class="star" cx="500" cy="48" r="1.3"/><circle class="star" cx="640" cy="80" r="1.4"/><circle class="star" cx="780" cy="40" r="1.2"/>
-      <circle class="star" cx="900" cy="100" r="1.5"/><circle class="star" cx="1120" cy="150" r="1.3"/>
-    </g>
-    <!-- 遠山(陽明山) -->
-    <path d="M -20 220 Q 80 130 200 170 T 440 150 T 640 180 L 640 280 L -20 280 Z" fill="#9ec5aa" opacity=".7"/>
-    <!-- 近山 -->
-    <path d="M 500 240 Q 650 160 820 190 T 1220 210 L 1220 280 L 500 280 Z" fill="#7bb08b"/>
-    <!-- 雲 + 雨 -->
-    <g transform="translate(240,70)">
-      <ellipse cx="0" cy="0" rx="48" ry="18" fill="#ffffff" opacity=".88"/>
-      <ellipse cx="28" cy="-8" rx="32" ry="20" fill="#ffffff" opacity=".88"/>
-      <ellipse cx="-24" cy="-4" rx="26" ry="16" fill="#ffffff" opacity=".88"/>
-      <g fill="#4a90c2">
-        <ellipse class="rain-drop" cx="-10" cy="22" rx="1.8" ry="4"/>
-        <ellipse class="rain-drop" cx="4" cy="22" rx="1.8" ry="4"/>
-        <ellipse class="rain-drop" cx="18" cy="22" rx="1.8" ry="4"/>
-        <ellipse class="rain-drop" cx="-22" cy="22" rx="1.8" ry="4"/>
-      </g>
-    </g>
-    <!-- 房子1 陽明山(左,較矮,山上小屋) -->
-    <g transform="translate(360,185)">
-      <rect x="0" y="0" width="80" height="55" fill="#f3f6f8" stroke="#163020" stroke-width="1.5"/>
-      <polygon points="-6,0 40,-28 86,0" fill="#4a90c2" stroke="#163020" stroke-width="1.5"/>
-      <rect x="16" y="14" width="18" height="18" fill="#ffd888"/>
-      <rect x="48" y="14" width="18" height="18" fill="#ffd888"/>
-      <rect x="32" y="36" width="16" height="19" fill="#163020"/>
-      <!-- 水塔 -->
-      <rect x="54" y="-18" width="12" height="12" fill="#b0d4e8" stroke="#163020" stroke-width="1"/>
-    </g>
-    <!-- 水管連接兩戶 -->
-    <path d="M 450 210 Q 650 245 820 220" stroke="#4a90c2" stroke-width="3" stroke-dasharray="6 4" fill="none" opacity=".6"/>
-    <!-- 房子2 林口(右,較大,平地) -->
-    <g transform="translate(820,175)">
-      <rect x="0" y="0" width="110" height="70" fill="#f3f6f8" stroke="#163020" stroke-width="1.5"/>
-      <polygon points="-8,0 55,-32 118,0" fill="#00b894" stroke="#163020" stroke-width="1.5"/>
-      <rect x="14" y="16" width="22" height="22" fill="#ffd888"/>
-      <rect x="48" y="16" width="22" height="22" fill="#ffd888"/>
-      <rect x="82" y="16" width="22" height="22" fill="#ffd888"/>
-      <rect x="44" y="42" width="22" height="28" fill="#163020"/>
-    </g>
-    <!-- 水龍頭/水滴地面 -->
-    <g transform="translate(90,230)" fill="#4a90c2">
-      <path d="M 0 0 h 18 v 6 h 6 v -14 h 10 v 20 h -16 v -6 H 0 Z" stroke="#163020" stroke-width="1" fill="#b0d4e8"/>
-      <ellipse class="rain-drop" cx="22" cy="24" rx="2" ry="4"/>
-    </g>
-    <!-- 地面草線 -->
-    <rect x="0" y="266" width="1200" height="14" fill="#2d5f3f"/>
-    <style>
-      :root[data-theme="light"] .dark-only { display: none; }
-      :root[data-theme="dark"] .light-only { display: none; }
-    </style>
-  </svg>
-  <div class="title">
-    <div class="eyebrow">家庭數位孿生 Digital Twin</div>
-    <h1>用水量儀表板<span class="ver">v{{ version }}</span><span class="build">build {{ build_time }}</span><a class="repo" href="https://github.com/ue0705/water-dashboard" target="_blank" rel="noopener noreferrer" title="在 GitHub 看原始碼(新分頁)">GitHub</a></h1>
-    <div class="headline" id="headline">載入中…</div>
+  <div class="hero-top">
+    <div class="title">
+      <div class="eyebrow">家庭數位孿生 Digital Twin</div>
+      <h1>用水量儀表板<span class="ver">v{{ version }}</span><span class="build">build {{ build_time }}</span><a class="repo" href="https://github.com/ue0705/water-dashboard" target="_blank" rel="noopener noreferrer" title="在 GitHub 看原始碼(新分頁)">GitHub</a></h1>
+      <div class="headline" id="headline">載入中…</div>
+    </div>
+    <div class="hero-actions">
+      <button class="btn small" id="fetch-btn" type="button" title="現在就去水公司網站抓一次">立即抓取</button>
+      <button class="btn small ghost" id="theme" type="button">切換夜色</button>
+    </div>
   </div>
-  <div class="hero-actions">
-    <button class="btn small" id="fetch-btn" type="button" title="現在就去水公司網站抓一次">立即抓取</button>
-    <button class="btn small ghost" id="theme" type="button">切換夜色</button>
+  <div class="reservoirs">
+    <article class="reservoir" id="res-shimen">
+      <svg viewBox="0 0 600 300" aria-hidden="true">
+        <defs>
+          <clipPath id="basin-shimen"><path d="M 40 100 C 70 150 90 215 150 258 Q 200 276 282 270 L 372 100 Z"/></clipPath>
+          <linearGradient id="water-shimen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--water-a)"/><stop offset="1" stop-color="var(--water-b)"/></linearGradient>
+        </defs>
+        <g class="dark-only" fill="#e8f0ea"><circle class="star" cx="70" cy="56" r="1.4"/><circle class="star" cx="330" cy="40" r="1.4"/><circle class="star" cx="430" cy="58" r="1.4"/><circle class="star" cx="540" cy="44" r="1.4"/></g>
+        <path d="M 0 130 Q 70 60 150 96 T 320 74 T 470 104 T 600 120 V 300 H 0 Z" fill="var(--hill-far)"/>
+        <g transform="translate(200 58)"><g fill="#fff" opacity=".9"><ellipse rx="40" ry="14"/><ellipse cx="22" cy="-8" rx="25" ry="16"/><ellipse cx="-18" cy="-5" rx="21" ry="13"/></g>
+        <g class="rain" fill="#3a86bd"><ellipse class="rain-drop" cx="-20" cy="22" rx="1.8" ry="4.5"/><ellipse class="rain-drop" cx="-5" cy="22" rx="1.8" ry="4.5"/><ellipse class="rain-drop" cx="10" cy="22" rx="1.8" ry="4.5"/><ellipse class="rain-drop" cx="25" cy="22" rx="1.8" ry="4.5"/></g></g>
+        <path d="M 0 104 Q 30 88 60 112 L 200 160 L 380 130 Q 470 150 540 176 T 600 190 V 300 H 0 Z" fill="var(--hill-mid)"/>
+        <path d="M 12 112 l -9 0 l 9 -26 l 9 26 z" fill="var(--land-deep)"/><path transform="translate(30 104) scale(1.2)" d="M 0 0 h -9 l 9 -26 l 9 26 z" fill="var(--land-deep)"/><path transform="translate(484 164) scale(0.9)" d="M 0 0 h -9 l 9 -26 l 9 26 z" fill="var(--land-deep)"/><path d="M 590 246 l -9 0 l 9 -26 l 9 26 z" fill="var(--land-deep)"/>
+        <path d="M 0 104 H 372 V 272 H 566 Q 586 262 600 190 V 300 H 0 Z" fill="var(--land)"/>
+        <path d="M 40 100 C 70 150 90 215 150 258 Q 200 276 282 270 L 372 100 Z" fill="var(--bed)"/>
+        <g clip-path="url(#basin-shimen)"><g class="level">
+          <path class="wave back" d="M -120 103 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 V 320 H -120 Z" fill="var(--water-a)" opacity=".55"/>
+          <path class="wave" d="M -120 107 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 V 320 H -120 Z" fill="url(#water-shimen)"/>
+        </g></g>
+        <path d="M 372 92 H 396 L 486 272 H 278 Z" fill="var(--dam-shade)"/>
+        <path d="M 396 92 L 486 272 H 392 L 384 92 Z" fill="var(--land)"/>
+        <path d="M 410 120 h 14 M 423 146 h 14 M 436 172 h 14 M 449 198 h 14 M 462 224 h 14" transform="translate(-10 0)" stroke="var(--dam)" stroke-width="3" opacity=".7"/>
+        <path d="M 384 104 L 384 272" stroke="var(--dam)" stroke-width="8" opacity=".55"/>
+        <rect x="366" y="86" width="36" height="8" rx="2" fill="var(--dam)"/>
+        <path d="M 372 86 v -16 h 24 v 16" fill="none" stroke="var(--dam)" stroke-width="4"/>
+        <path d="M 367 70 h 34 l -6 -9 h -22 z" fill="#c8553d"/>
+        <path d="M 470 284 H 536 V 272" fill="none" stroke="var(--water-a)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        <g transform="translate(508 204)"><rect width="56" height="68" fill="#f3f6f8"/><path d="M -5 0 L 28 -20 L 61 0 Z" fill="#00b894"/>
+          <g fill="#ffd27a"><rect x="8" y="10" width="11" height="11"/><rect x="23" y="10" width="11" height="11"/><rect x="38" y="10" width="11" height="11"/><rect x="8" y="29" width="11" height="11"/><rect x="23" y="29" width="11" height="11"/><rect x="38" y="29" width="11" height="11"/></g><rect x="22" y="48" width="13" height="20" fill="var(--ink)"/></g>
+        <text class="pct" x="212" y="208">–</text>
+      </svg>
+      <div class="res-info">
+        <div class="res-head"><h2>石門水庫</h2><span class="res-meta">載入中…</span></div>
+        <dl class="res-stats"></dl>
+      </div>
+    </article>
+    <article class="reservoir" id="res-feitsui">
+      <svg viewBox="0 0 600 300" aria-hidden="true">
+        <defs>
+          <clipPath id="basin-feitsui"><path d="M 40 100 C 66 170 100 232 160 262 Q 230 280 380 272 C 360 220 358 150 374 100 Z"/></clipPath>
+          <linearGradient id="water-feitsui" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--water-a)"/><stop offset="1" stop-color="var(--water-b)"/></linearGradient>
+        </defs>
+        <g class="dark-only" fill="#e8f0ea"><circle class="star" cx="60" cy="60" r="1.4"/><circle class="star" cx="180" cy="34" r="1.4"/><circle class="star" cx="400" cy="40" r="1.4"/><circle class="star" cx="575" cy="30" r="1.4"/></g><circle class="light-only" cx="520" cy="66" r="24" fill="#ffd888"/><circle class="dark-only" cx="520" cy="66" r="20" fill="#d8e4e8"/>
+        <path d="M 0 120 Q 60 84 130 92 T 290 48 T 450 88 T 600 60 V 300 H 0 Z" fill="var(--hill-far)"/>
+        <g transform="translate(150 62)"><g fill="#fff" opacity=".9"><ellipse rx="40" ry="14"/><ellipse cx="22" cy="-8" rx="25" ry="16"/><ellipse cx="-18" cy="-5" rx="21" ry="13"/></g>
+        <g class="rain" fill="#3a86bd"><ellipse class="rain-drop" cx="-20" cy="22" rx="1.8" ry="4.5"/><ellipse class="rain-drop" cx="-5" cy="22" rx="1.8" ry="4.5"/><ellipse class="rain-drop" cx="10" cy="22" rx="1.8" ry="4.5"/><ellipse class="rain-drop" cx="25" cy="22" rx="1.8" ry="4.5"/></g></g>
+        <path d="M 0 190 Q 20 100 60 104 L 200 150 L 390 110 Q 470 120 530 160 T 600 150 V 300 H 0 Z" fill="var(--hill-mid)"/>
+        <path transform="translate(12 146) scale(1.1)" d="M 0 0 h -9 l 9 -26 l 9 26 z" fill="var(--land-deep)"/><path transform="translate(28 114) scale(1.3)" d="M 0 0 h -9 l 9 -26 l 9 26 z" fill="var(--land-deep)"/><path d="M 424 120 l -9 0 l 9 -26 l 9 26 z" fill="var(--land-deep)"/><path transform="translate(446 124) scale(1.25)" d="M 0 0 h -9 l 9 -26 l 9 26 z" fill="var(--land-deep)"/><path d="M 470 132 l -9 0 l 9 -26 l 9 26 z" fill="var(--land-deep)"/><path transform="translate(574 160) scale(1.1)" d="M 0 0 h -9 l 9 -26 l 9 26 z" fill="var(--land-deep)"/>
+        <path d="M 0 190 Q 14 108 40 100 H 372 V 272 H 600 V 300 H 0 Z" fill="var(--land)"/>
+        <path d="M 40 100 C 66 170 100 232 160 262 Q 230 280 380 272 C 360 220 358 150 374 100 Z" fill="var(--bed)"/>
+        <g clip-path="url(#basin-feitsui)"><g class="level">
+          <path class="wave back" d="M -120 103 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 q 30 -7 60 0 t 60 0 V 320 H -120 Z" fill="var(--water-a)" opacity=".55"/>
+          <path class="wave" d="M -120 107 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 q 30 -5 60 0 t 60 0 V 320 H -120 Z" fill="url(#water-feitsui)"/>
+        </g></g>
+        <path d="M 374 92 C 358 150 360 220 380 274 H 420 C 398 220 390 150 394 92 Z" fill="var(--dam)"/>
+        <path d="M 386 92 C 380 150 388 220 408 274 H 420 C 398 220 390 150 394 92 Z" fill="var(--dam-shade)"/>
+        <path d="M 367 142 h 24 M 364 182 h 32 M 368 222 h 36" stroke="var(--dam-shade)" stroke-width="2" opacity=".8"/>
+        <rect x="368" y="86" width="32" height="8" rx="2" fill="var(--dam)"/>
+        <path d="M 372 86 v -8 M 380 86 v -8 M 388 86 v -8 M 396 86 v -8 M 370 78 h 28" stroke="var(--dam)" stroke-width="2"/>
+        <path d="M 412 284 H 529 V 272" fill="none" stroke="var(--water-a)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        <g transform="translate(496 226)"><rect width="66" height="46" fill="#f3f6f8"/><path d="M -7 0 L 33 -28 L 73 0 Z" fill="#257de0"/>
+          <g fill="#ffd27a"><rect x="9" y="12" width="14" height="14"/><rect x="43" y="12" width="14" height="14"/></g><rect x="27" y="22" width="12" height="24" fill="var(--ink)"/></g>
+        <text class="pct" x="220" y="208">–</text>
+      </svg>
+      <div class="res-info">
+        <div class="res-head"><h2>翡翠水庫</h2><span class="res-meta">載入中…</span></div>
+        <dl class="res-stats"></dl>
+      </div>
+    </article>
   </div>
+  <div class="res-source" id="res-source">資料來源:經濟部水利署開放資料</div>
 </header>
 
 <main id="main">
@@ -428,6 +472,30 @@ async function loadHouses() {
         <div class="last-fetch">${lfHtml}</div>
       </article>`;
   }).join("");
+}
+
+async function loadReservoirs() {
+  let d;
+  try { d = await api("/api/reservoirs"); } catch { d = { items: [], stale: true }; }
+  if (!d.items.length) {
+    document.querySelectorAll(".res-meta").forEach(el => { el.textContent = "暫時抓不到資料"; });
+    return;
+  }
+  for (const r of d.items) {
+    const el = $("#res-" + r.id); if (!el) continue;
+    $(".level", el).style.transform = `translateY(${170 * (1 - r.percent / 100)}px)`;
+    $(".pct", el).textContent = fmt(r.percent, 1) + "%";
+    el.classList.toggle("raining", r.rain > 0);
+    $(".res-meta", el).textContent = `供應${r.serves}`;
+    const net = r.net == null ? "–" : `${r.net > 0 ? "▲ +" : r.net < 0 ? "▼ −" : ""}${fmt(Math.abs(r.net), 1)}<small>萬噸</small>`;
+    $(".res-stats", el).innerHTML = `
+      <div><dt>有效蓄水量</dt><dd>${unit(r.volume, "萬噸", 0)}</dd><div class="sub">滿庫 ${fmt(r.capacity, 0)} 萬噸</div></div>
+      <div><dt>水位</dt><dd>${unit(r.level, "m")}</dd><div class="sub">滿水位 ${fmt(r.full_level)} m</div></div>
+      <div><dt>單日進出水</dt><dd>${net}</dd><div class="sub">${r.net_date ? r.net_date.slice(5).replace("-", "/") + " 進水減出水" : ""}</div></div>
+      <div><dt>集水區雨量</dt><dd>${unit(r.rain, "mm", 1)}</dd><div class="sub">累積</div></div>`;
+  }
+  const ts = d.items.map(r => r.ts).sort()[0].slice(0, 16).replace("T", " ");
+  $("#res-source").textContent = `資料來源:經濟部水利署開放資料,觀測時間 ${ts}` + (d.stale ? "(目前連不上,顯示上次的資料)" : "");
 }
 
 function chartBase() {
@@ -604,6 +672,8 @@ function selectMeter(m) {
 }
 
 async function init() {
+  loadReservoirs();  // 不 await:水利署慢或掛掉都不該拖住用水資料
+  setInterval(loadReservoirs, 30 * 60 * 1000);
   meters = await (await fetch("/api/meters")).json();
   // 林口排在主位(左/第一分頁),因為未來流量感測器會先裝在那;其餘維持原本順序
   meters.sort((a, b) => (b.id === "linkou") - (a.id === "linkou"));
