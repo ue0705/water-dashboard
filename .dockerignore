@@ -6,3 +6,4 @@ deploy.env
 tests
 .pytest_cache
 **/__pycache__
+docs

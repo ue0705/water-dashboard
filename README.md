@@ -7,6 +7,31 @@
 
 > 本文件依 [arc42](https://arc42.org/) 架構文件格式編排。想直接用,看[快速開始](#快速開始);更細的設計說明在 [CLAUDE.md](CLAUDE.md)。
 
+## 畫面
+
+> 以下是示範畫面:水號、帳單、度數與水庫歷史走勢都是假資料,只有水庫目前的水情是水利署公開資料。
+
+![總覽:石門、翡翠兩座水庫的蓄水率,下方是兩戶的用量與水費](docs/images/overview.png)
+
+**每期帳單與水庫蓄水量走勢**
+
+![兩戶每期帳單用量長條圖,下方是兩座水庫 30 天蓄水量走勢](docs/images/charts.png)
+
+<details>
+<summary>夜色主題與手機版</summary>
+
+![夜色主題](docs/images/night.png)
+
+<img src="docs/images/mobile.png" alt="手機版" width="320">
+
+</details>
+
+**怎麼運作**
+
+1. 每天 12:00 到水公司網站查帳單,自動辨識驗證碼,新帳單存進資料庫並發 Discord
+2. 每小時 35 分抓一次水庫水情,累積成走勢圖;連續一天抓不到就發 Discord
+3. 打開網頁就能看到兩戶用量、水費試算與水庫現況
+
 ## 快速開始
 
 需要 Python 3.12 與 [uv](https://docs.astral.sh/uv/)。
