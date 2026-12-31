@@ -5,6 +5,7 @@ from datetime import date, datetime, time as dtime, timedelta
 from . import billing, check, fetchers, meters, notify, usage
 from .billing import Tariff
 from .config import Config
+from .reservoir import ReservoirCache
 from .storage import Storage
 
 LOG = logging.getLogger(__name__)
@@ -20,6 +21,7 @@ class WaterService:
     def __init__(self, cfg: Config, store: Storage | None = None, meter_list: list[meters.Meter] | None = None):
         self.cfg = cfg
         self.store = store or Storage(cfg.db_path)
+        self.reservoirs = ReservoirCache(self.store)
         if meter_list is None:
             meter_list = meters.from_env()
         self.meters = meter_list

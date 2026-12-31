@@ -145,6 +145,11 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px; display: flex; flex-dir
 
 /* 比較圖 ------------------------------------------------------- */
 .chart-wrap { position: relative; height: 320px; }
+.levels { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 28px; }
+.levels > div { min-width: 0; }
+.levels h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.levels h3 b { margin-left: 10px; font-weight: 500; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .levels { grid-template-columns: 1fr; } }
 .legend-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .ranges { display: flex; gap: 6px; }
 
@@ -355,6 +360,26 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
       <div class="chart-wrap" style="height:280px"><canvas id="bills-chart"></canvas></div>
     </section>
 
+    <!-- 水庫蓄水量走勢:每座一張,左軸萬噸、右軸 %(同一條線的兩種刻度,% = 蓄水量 / 滿庫) -->
+    <section class="card">
+      <h2>水庫蓄水量
+        <div class="ranges" id="level-ranges">
+          <button class="btn small" data-days="7">7 天</button>
+          <button class="btn small" data-days="30" aria-pressed="true">30 天</button>
+          <button class="btn small" data-days="365">1 年</button>
+          <button class="btn small" data-days="0">全部</button>
+        </div>
+        <span class="spacer"></span>
+        <span class="hint" id="level-hint"></span>
+      </h2>
+      <div class="levels">
+        <div><h3><span class="legend-swatch" style="background:var(--linkou)"></span>石門水庫<b id="now-shimen"></b></h3>
+          <div class="chart-wrap" style="height:240px"><canvas id="level-shimen" role="img" aria-label="石門水庫蓄水量走勢"></canvas></div></div>
+        <div><h3><span class="legend-swatch" style="background:var(--yangmingshan)"></span>翡翠水庫<b id="now-feitsui"></b></h3>
+          <div class="chart-wrap" style="height:240px"><canvas id="level-feitsui" role="img" aria-label="翡翠水庫蓄水量走勢"></canvas></div></div>
+      </div>
+    </section>
+
     <!-- 詳情(切戶看讀數、帳單、抓取紀錄、設定) -->
     <section class="card">
       <h2>單戶詳情
@@ -414,7 +439,7 @@ const WEEK = "一二三四五六日";
 const STATUS = { ok: "正常", pending: "待確認", suspect: "可疑" };
 const SOURCE = { manual: "手動", bill: "帳單", sensor: "感測器", tpwaterworks: "北水處", taiwanwater: "台水" };
 
-let meters = [], activeMeter = null, dailyDays = 90, billsCount = 12, dailyChart, billsChart;
+let meters = [], activeMeter = null, dailyDays = 90, billsCount = 12, dailyChart, billsChart, levelDays = 30, levelCharts = {};
 
 async function api(path, body) {
   const opts = body ? { method: body.method || "POST", headers: { "Content-Type": "application/json" }, body: body.json ? JSON.stringify(body.json) : undefined } : {};
@@ -618,6 +643,55 @@ async function loadBills() {
   });
 }
 
+const RES_COLOR = { shimen: "--linkou", feitsui: "--yangmingshan" };  // 跟供水的那戶同色
+const pad2 = (n) => String(n).padStart(2, "0");
+let levelReq = 0;
+async function loadLevels() {
+  const req = ++levelReq;
+  let all;
+  try { all = await api("/api/reservoirs/history?days=" + levelDays); } catch { $("#level-hint").textContent = "暫時讀不到走勢"; return; }
+  if (req !== levelReq) return;  // 已切到別的範圍,較慢的舊回應不要蓋掉新的
+  const pctOf = (p) => p.volume / p.capacity * 100;
+  const pcts = all.flatMap(r => r.points.map(pctOf));
+  if (!pcts.length) { $("#level-hint").textContent = "還沒有資料,每小時會自動累積"; return; }
+  // 兩張圖用同一段 % 範圍,起伏才能互相比較;縱軸不從 0 起,否則平常的變化看不出來
+  const min = Math.min(...pcts), max = Math.max(...pcts), tick = max - min > 40 ? 20 : max - min > 15 ? 10 : 5;
+  const lo = Math.max(0, Math.floor((min - 1) / tick) * tick), hi = max <= 101 ? 100 : Math.ceil(max / tick) * tick;  // 滿庫時常是 100.1%,不為它多留一格
+  const first = all.flatMap(r => r.points.slice(0, 1).map(p => p.ts)).sort()[0];
+  $("#level-hint").textContent = `${all[0].daily ? "每日一點" : "每小時一點"},自 ${first.slice(0, 10)} 起;縱軸不從 0 開始`;
+  for (const r of all) {
+    levelCharts[r.id]?.destroy(); delete levelCharts[r.id];
+    if (!r.points.length) continue;
+    const last = r.points.at(-1), cap = last.capacity;
+    $("#now-" + r.id).textContent = `${fmt(last.volume, 0)} 萬噸 · ${fmt(Math.min(pctOf(last), 100), 1)}%`;
+    const data = r.points.map(p => ({ x: +new Date(p.ts), y: pctOf(p), p }));
+    const span = data.at(-1).x - data[0].x, short = span < 3 * 864e5;
+    const label = (ms) => { const d = new Date(ms), md = `${d.getMonth() + 1}/${d.getDate()}`; return short ? `${md} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : span > 300 * 864e5 ? `${d.getFullYear()}/${d.getMonth() + 1}` : md; };
+    const step = short ? 6 * 36e5 : Math.max(1, Math.ceil(span / 864e5 / 6)) * 864e5;
+    const opts = chartBase();
+    opts.interaction = { mode: "nearest", axis: "x", intersect: false };
+    Object.assign(opts.scales.x, { type: "linear", min: data[0].x, max: data.at(-1).x,
+      // 刻度對齊當地整點/午夜,不然會出現 11:46 這種時間
+      afterBuildTicks: (ax) => { const t = new Date(ax.min); t.setHours(0, 0, 0, 0); ax.ticks = []; for (let v = +t; v <= ax.max; v += step) if (v >= ax.min) ax.ticks.push({ value: v }); } });
+    opts.scales.x.ticks.callback = label;
+    const ticks = (cb) => ({ stepSize: tick, color: css("--text-muted"), callback: cb });
+    Object.assign(opts.scales.y, { beginAtZero: false, min: lo, max: hi, ticks: ticks(v => fmt(v / 100 * cap, 0)), title: { display: true, text: "萬噸", color: css("--text-muted") } });
+    opts.scales.pct = { position: "right", min: lo, max: hi, grid: { display: false }, border: { display: false }, ticks: ticks(v => v + "%") };
+    opts.plugins.tooltip.displayColors = false;
+    opts.plugins.tooltip.callbacks = {
+      title: (i) => i[0].raw.p.ts.slice(0, 16).replace("T", " "),
+      label: (i) => [`蓄水量 ${fmt(i.raw.p.volume, 0)} 萬噸`, `蓄水率 ${fmt(Math.min(i.raw.y, 100), 1)}%`],
+    };
+    const color = css(RES_COLOR[r.id]);
+    levelCharts[r.id] = new Chart($("#level-" + r.id), {
+      type: "line",
+      data: { datasets: [{ label: r.name, data, borderColor: color, backgroundColor: color, borderWidth: 2, clip: 6,
+        pointRadius: data.length < 2 ? 4 : 0, pointHoverRadius: 5, spanGaps: r.daily ? 3 * 864e5 : 3 * 36e5 }] },
+      options: opts,
+    });
+  }
+}
+
 async function loadDetails() {
   const m = activeMeter;
   const [readings, bills, fetches, settings] = await Promise.all([
@@ -672,8 +746,8 @@ function selectMeter(m) {
 }
 
 async function init() {
-  loadReservoirs();  // 不 await:水利署慢或掛掉都不該拖住用水資料
-  setInterval(loadReservoirs, 30 * 60 * 1000);
+  loadReservoirs().then(loadLevels);  // 不 await:水利署慢或掛掉都不該拖住用水資料
+  setInterval(() => loadReservoirs().then(loadLevels), 30 * 60 * 1000);
   meters = await (await fetch("/api/meters")).json();
   // 林口排在主位(左/第一分頁),因為未來流量感測器會先裝在那;其餘維持原本順序
   meters.sort((a, b) => (b.id === "linkou") - (a.id === "linkou"));
@@ -760,6 +834,13 @@ $("#bill-ranges").addEventListener("click", (e) => {
   loadBills();
 });
 
+$("#level-ranges").addEventListener("click", (e) => {
+  const d = e.target.dataset.days; if (d === undefined) return;
+  levelDays = +d;
+  $("#level-ranges").querySelectorAll("[data-days]").forEach(b => b.setAttribute("aria-pressed", b === e.target));
+  loadLevels();
+});
+
 $("#fetch-btn").addEventListener("click", async () => {
   const btn = $("#fetch-btn"); btn.disabled = true; btn.textContent = "抓取中…";
   try {
@@ -778,6 +859,7 @@ $("#theme").addEventListener("click", () => {
   syncThemeButton();
   if (dailyChart) loadDaily();
   if (billsChart) loadBills();
+  loadLevels();
 });
 
 syncThemeButton();

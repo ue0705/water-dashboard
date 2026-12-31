@@ -1,11 +1,12 @@
 import re
 import subprocess
+import threading
 from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
-from water_meter import backfill, billing, meters, reservoir, usage
+from water_meter import backfill, billing, meters, reservoir, scheduler, usage
 from water_meter.billing import Tariff
 from water_meter.check import classify
 from water_meter.config import Config
@@ -234,22 +235,51 @@ def test_reservoir_api_caches_and_falls_back(svc, monkeypatch):
 
     def ok():
         calls.append(1)
-        return reservoir.parse(*_reservoir_rows())
+        rows = _reservoir_rows()
+        return reservoir.parse(*rows), reservoir.parse_history(*rows)
 
     def down():
         raise reservoir.httpx.ConnectError("down")
 
+    def restarted():
+        return create_app(WaterService(svc.cfg, store=svc.store, meter_list=DEMO_METERS)).test_client()
+
     monkeypatch.setattr(reservoir, "_download", down)
-    assert create_app(svc).test_client().get("/api/reservoirs").json == {"items": [], "stale": True}
+    assert restarted().get("/api/reservoirs").json == {"items": [], "stale": True}
     monkeypatch.setattr(reservoir, "_download", ok)
-    c = create_app(svc).test_client()
+    c = restarted()
     assert c.get("/api/reservoirs").json["stale"] is False
     c.get("/api/reservoirs")
     assert len(calls) == 1
     # 重啟後站方掛掉:用 DB 裡上一次的值
     monkeypatch.setattr(reservoir, "_download", down)
-    d = create_app(svc).test_client().get("/api/reservoirs").json
+    d = restarted().get("/api/reservoirs").json
     assert d["stale"] is True and d["items"][1]["percent"] == 75
+
+
+def test_scheduler_fetches_reservoirs_on_start(svc, monkeypatch):
+    done = threading.Event()
+    monkeypatch.setattr(svc.reservoirs, "get", lambda force=False: force and done.set())
+    sch = scheduler.start(svc)
+    try:
+        assert done.wait(5)
+        nxt = sch.get_job("reservoirs").next_run_time
+        assert nxt.minute == 35
+    finally:
+        sch.shutdown(wait=False)
+
+
+def test_reservoir_history_accumulates_and_thins_to_daily(svc, monkeypatch):
+    rows = _reservoir_rows()
+    hist = reservoir.parse_history(*rows)
+    assert [h["ts"][11:13] for h in hist if h["id"] == "shimen"] == ["09", "08"]  # 空白那筆不存
+    monkeypatch.setattr(reservoir, "_download", lambda: (reservoir.parse(*rows), hist))
+    svc.reservoirs.get(force=True)
+    svc.reservoirs.get(force=True)  # 重抓不重複
+    assert [p["volume"] for p in svc.store.levels("shimen", "")] == [500, 1010]
+    assert [p["volume"] for p in svc.store.levels("shimen", "", daily=True)] == [1010]
+    d = create_app(svc).test_client().get("/api/reservoirs/history?days=0").json
+    assert [r["id"] for r in d] == ["shimen", "feitsui"] and d[1]["points"][-1]["capacity"] == 1000
 
 
 def test_repo_has_no_real_identifiers():

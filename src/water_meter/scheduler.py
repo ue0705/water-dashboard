@@ -1,6 +1,7 @@
-"""每日中午自動抓取。失敗會在同一天內重試幾次,避免站方短暫維護錯過。"""
+"""每日中午抓帳單(同一天內另補跑幾次);每小時抓一次水庫蓄水量。"""
 
 import logging
+from datetime import datetime, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -24,6 +25,9 @@ def start(svc, fetch_at: str = "12:00", retry_minutes: tuple[int, ...] = (30, 90
         h, mi = divmod(hour * 60 + minute + m, 60)
         sch.add_job(run_all, CronTrigger(hour=h % 24, minute=mi), args=[f"retry-{i+1}"],
                     id=f"retry-{i+1}", replace_existing=True)
+    # 站方整點觀測、約半小時內上架;啟動時先抓一次,補上停機期間的缺口
+    sch.add_job(svc.reservoirs.get, CronTrigger(minute=35), kwargs={"force": True}, id="reservoirs",
+                next_run_time=datetime.now(timezone.utc), misfire_grace_time=600, replace_existing=True)
     sch.start()
     LOG.info("排程已啟動,每天 %s 抓取,失敗重試 %s 分鐘後", fetch_at, retry_minutes)
     return sch
