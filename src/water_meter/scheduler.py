@@ -26,7 +26,7 @@ def start(svc, fetch_at: str = "12:00", retry_minutes: tuple[int, ...] = (30, 90
         sch.add_job(run_all, CronTrigger(hour=h % 24, minute=mi), args=[f"retry-{i+1}"],
                     id=f"retry-{i+1}", replace_existing=True)
     # 站方整點觀測、約半小時內上架;啟動時先抓一次,補上停機期間的缺口
-    sch.add_job(svc.reservoirs.get, CronTrigger(minute=35), kwargs={"force": True}, id="reservoirs",
+    sch.add_job(svc.reservoirs.hourly, CronTrigger(minute=35), id="reservoirs",
                 next_run_time=datetime.now(timezone.utc), misfire_grace_time=600, replace_existing=True)
     sch.start()
     LOG.info("排程已啟動,每天 %s 抓取,失敗重試 %s 分鐘後", fetch_at, retry_minutes)
