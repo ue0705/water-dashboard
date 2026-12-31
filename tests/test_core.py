@@ -1,12 +1,12 @@
 import re
 import subprocess
 import threading
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from water_meter import backfill, billing, meters, reservoir, scheduler, usage
+from water_meter import backfill, billing, meters, notify, reservoir, scheduler, usage
 from water_meter.billing import Tariff
 from water_meter.check import classify
 from water_meter.config import Config
@@ -259,7 +259,7 @@ def test_reservoir_api_caches_and_falls_back(svc, monkeypatch):
 
 def test_scheduler_fetches_reservoirs_on_start(svc, monkeypatch):
     done = threading.Event()
-    monkeypatch.setattr(svc.reservoirs, "get", lambda force=False: force and done.set())
+    monkeypatch.setattr(svc.reservoirs, "hourly", done.set)
     sch = scheduler.start(svc)
     try:
         assert done.wait(5)
@@ -280,6 +280,59 @@ def test_reservoir_history_accumulates_and_thins_to_daily(svc, monkeypatch):
     assert [p["volume"] for p in svc.store.levels("shimen", "", daily=True)] == [1010]
     d = create_app(svc).test_client().get("/api/reservoirs/history?days=0").json
     assert [r["id"] for r in d] == ["shimen", "feitsui"] and d[1]["points"][-1]["capacity"] == 1000
+
+
+@pytest.mark.parametrize("kind,expect", [
+    ("connect", "連不上網站"), ("http", "HTTP 503"), ("format", "格式不符"), ("frozen", "沒有更新")])
+def test_reservoir_alerts_once_after_a_day(svc, monkeypatch, kind, expect):
+    sent, clock = [], [datetime(2026, 1, 2, 9, 35)]
+
+    class FakeNow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0]
+
+    def download():
+        if kind == "connect":
+            raise reservoir.httpx.ConnectTimeout("t")
+        if kind == "http":
+            req = reservoir.httpx.Request("GET", "https://example.com")
+            raise reservoir.httpx.HTTPStatusError("x", request=req, response=reservoir.httpx.Response(503, request=req))
+        if kind == "format":
+            raise ValueError("缺欄位")
+        return good()
+
+    def good(ts="2026-01-02T09:00:00"):
+        items = reservoir.parse(*_reservoir_rows())
+        return [{**i, "ts": ts} for i in items], []
+
+    monkeypatch.setattr(reservoir, "datetime", FakeNow)
+    monkeypatch.setattr(notify, "send", lambda text: sent.append(text) or len(sent) > 1)  # 第一次沒送達
+    monkeypatch.setattr(reservoir, "_download", good)
+    svc.reservoirs.hourly()
+    monkeypatch.setattr(reservoir, "_download", download)
+    for _ in range(23):
+        clock[0] += timedelta(hours=1)
+        svc.reservoirs.hourly()
+        svc.reservoirs.hourly()  # 同一小時重啟不重複計數
+    assert sent == []
+    cache = reservoir.ReservoirCache(svc.store)  # 重啟後計數還在
+    for _ in range(5):
+        clock[0] += timedelta(hours=1)
+        cache.hourly()
+    assert len(sent) == 2 and "24 次" in sent[0] and expect in sent[1]  # 送達後不再重複
+    monkeypatch.setattr(reservoir, "_download", lambda: good("2026-01-03T20:00:00"))
+    cache.hourly()
+    assert len(sent) == 3 and "恢復" in sent[2]
+
+
+def test_notify_never_logs_webhook(monkeypatch, caplog):
+    def fail(url, **k):
+        req = notify.httpx.Request("POST", url)
+        return notify.httpx.Response(404, request=req)
+    monkeypatch.setattr(notify.httpx, "post", fail)
+    assert notify.send("x", "https://example.com/fake-secret") is False
+    assert "404" in caplog.text and "fake-secret" not in caplog.text
 
 
 def test_repo_has_no_real_identifiers():

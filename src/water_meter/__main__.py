@@ -16,6 +16,7 @@ LOG = logging.getLogger(__name__)
 
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # INFO 會印出含密鑰的 webhook 網址
     p = argparse.ArgumentParser(prog="water-meter", description="多戶用水量儀表板")
     p.add_argument("--config", help="config.toml 路徑")
     sub = p.add_subparsers(dest="cmd")

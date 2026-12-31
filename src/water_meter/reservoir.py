@@ -11,6 +11,8 @@ from datetime import datetime, timedelta
 
 import httpx
 
+from . import notify
+
 LOG = logging.getLogger(__name__)
 
 _API = "https://opendata.wra.gov.tw/api/v2/"
@@ -23,6 +25,8 @@ RESERVOIRS = [
     {"id": "feitsui", "code": "10205", "name": "翡翠水庫", "serves": "陽明山"},
 ]
 _KEY = "reservoirs"
+_WATCH = "reservoirs_watch"  # 連續失敗計數,存 DB 以免重啟歸零
+ALERT_AFTER = 24     # 連續幾次每小時抓取沒有新資料就發 Discord
 TTL = 30 * 60        # 成功後多久才再抓
 RETRY_AFTER = 5 * 60  # 失敗後多久才再試,避免一直打站方
 
@@ -83,12 +87,22 @@ def _download() -> tuple[list[dict], list[dict]]:
     return rows, parse_history(rt, day)
 
 
+def _reason(e: Exception) -> str:
+    """給人看的原因,用來分辨網站掛了還是改格式。"""
+    if isinstance(e, httpx.HTTPStatusError):
+        return f"網站回應 HTTP {e.response.status_code}(網站異常,或 API 網址變了)"
+    if isinstance(e, httpx.HTTPError):
+        return f"連不上網站({type(e).__name__})"
+    return f"網站有回應,但內容格式不符(可能改了格式,或是維護頁):{type(e).__name__} {str(e)[:120]}"
+
+
 class ReservoirCache:
     def __init__(self, store):
         self.store = store
         self._lock = threading.Lock()
         self._next = 0.0
         self._stale = False
+        self._error = ""
 
     def get(self, force: bool = False) -> dict:
         """抓失敗就回上一次成功的值並標 stale;從沒成功過則 items 為空。"""
@@ -98,12 +112,34 @@ class ReservoirCache:
                     items, history = _download()
                     self.store.save_levels(history)
                     self.store.set_setting(_KEY, items)
-                    self._stale, wait = False, TTL
+                    self._stale, self._error, wait = False, "", TTL
                 except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as e:
                     LOG.warning("水庫資料抓取失敗:%s", e)
-                    self._stale, wait = True, RETRY_AFTER
+                    self._stale, self._error, wait = True, _reason(e), RETRY_AFTER
                 self._next = time.monotonic() + wait
             return {"items": self.store.get_setting(_KEY, []), "stale": self._stale}
+
+    def hourly(self) -> None:
+        """排程用:抓一次,並記錄連續幾次沒拿到新觀測值;滿 ALERT_AFTER 次發一次 Discord。"""
+        items = self.get(force=True)["items"]
+        latest = min((r["ts"] for r in items), default="")  # 任一座停更都算
+        w = self.store.get_setting(_WATCH, {"fails": 0, "ts": "", "hour": "", "alerted": False})
+        if not self._error and latest > w["ts"]:
+            if w["alerted"]:
+                notify.send(f"✅ 水庫資料恢復正常,最新觀測時間 {latest.replace('T', ' ')}")
+            self.store.set_setting(_WATCH, {"fails": 0, "ts": latest, "hour": "", "alerted": False})
+            return
+        hour = datetime.now().strftime("%Y-%m-%dT%H")
+        if hour != w["hour"]:  # 重啟也會抓一次,同一小時只算一次
+            w["fails"], w["hour"] = w["fails"] + 1, hour
+        reason = self._error or "網站正常回應,但觀測時間沒有更新"
+        LOG.warning("水庫連續 %d 次沒有新資料:%s", w["fails"], reason)
+        if w["fails"] >= ALERT_AFTER and not w["alerted"]:
+            # 沒送達就不標記,下個小時再試
+            w["alerted"] = notify.send(
+                f"⚠️ 水庫資料已連續 {w['fails']} 次(每小時一次)抓不到新資料\n原因:{reason}\n"
+                f"最後觀測時間:{latest.replace('T', ' ') or '無'}\n檢查網址:<{REALTIME}>\n<{DAILY}>")
+        self.store.set_setting(_WATCH, w)
 
     def history(self, days: int) -> list[dict]:
         """days=0 為全部。超過 31 天改為每日一點,免得圖太密。"""
