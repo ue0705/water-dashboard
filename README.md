@@ -1,5 +1,7 @@
 # 用水量儀表板(water-meter)
 
+[English version ↓](#water-usage-dashboard-english)
+
 每天中午自動到水公司網站抓帳單,換算每日用量與水費,多戶放在同一頁比較。
 支援台北自來水事業處(北水處)與台灣自來水公司(台水),在家裡的 NAS 上用 Docker 執行。
 
@@ -214,5 +216,230 @@ uv run pytest
 | 本期 | 上次抄表到下次抄表,通常兩個月 |
 
 ## 授權
+
+[MIT License](LICENSE)
+
+---
+
+# Water Usage Dashboard (English)
+
+[中文版 ↑](#用水量儀表板water-meter)
+
+Fetches water bills from the utility websites every day at noon, turns them into daily usage and cost estimates, and shows several households side by side on one page.
+It supports Taiwan's two water utilities, the Taipei Water Department and the Taiwan Water Corporation, and runs in Docker on a home NAS.
+
+This is the water part of a "home digital twin". The other two parts are gas, [gas_camera](https://github.com/ue0705/gas_camera), and electricity, [taipower-ami-power-meter-dashboard](https://github.com/ue0705/taipower-ami-power-meter-dashboard).
+
+> This document follows the [arc42](https://arc42.org/) architecture template. To just use it, go to [Quick start](#quick-start). More design detail is in [CLAUDE.md](CLAUDE.md) (Chinese only).
+
+## Screenshots
+
+> These are demo screens. Account numbers, bills, readings and reservoir history are made up; only the current reservoir conditions are real, from Taiwan's Water Resources Agency open data. The dashboard interface is in Traditional Chinese only.
+
+**Overview**: the Shimen and Feitsui reservoirs at the top, with usage and cost for two households below
+
+![Overview: storage levels of the Shimen and Feitsui reservoirs, with usage and cost for two households below](docs/images/overview.png)
+
+**Usage per bill, and reservoir storage over time**
+
+![Bar chart of usage per billing period for two households, above a 30-day storage chart for two reservoirs](docs/images/charts.png)
+
+<details>
+<summary>Night theme and mobile layout</summary>
+
+![Night theme](docs/images/night.png)
+
+<img src="docs/images/mobile.png" alt="Mobile layout" width="320">
+
+</details>
+
+**How it works**
+
+1. Every day at 12:00 it looks up bills on the utility websites, solves the CAPTCHA automatically, stores new bills in the database and sends a Discord message.
+2. At 35 minutes past every hour it fetches reservoir data and builds up a storage chart. If there is no new data for a full day, it sends a Discord message.
+3. Open the web page to see each household's usage, estimated cost and the current reservoir conditions.
+
+## Quick start
+
+You need Python 3.12 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+cp .env.example .env                                   # set WATER_METERS to your own account numbers
+uv run --env-file .env water-meter meters              # check that the settings are read
+uv run --env-file .env water-meter run --dev           # http://127.0.0.1:8790/
+```
+
+`WATER_METERS` has one `id:name:provider:account_number` entry per household, separated by commas. `provider` is `tpwaterworks` (Taipei Water Department) or `taiwanwater` (Taiwan Water Corporation).
+
+`.env` is listed in `.gitignore`. **Do not put real account numbers in any other file.**
+
+## 1. Introduction and goals
+
+- Bills update daily, with no need to look them up yourself
+- Compare usage and cost across households on one page
+- Data stays in a local SQLite file, with no dependence on cloud services
+- A sensor endpoint is ready, so a flow meter can be added later for live usage
+
+The page header draws the Shimen and Feitsui reservoirs. The water surface shows the current storage percentage, alongside storage volume, water level, daily inflow and outflow, and rainfall in the catchment (Water Resources Agency open data, no API key needed). The source publishes one record per hour and keeps only the last 24 hours, so the program fetches hourly and stores the records to build a storage chart.
+
+The dashboard shows the current reading, usage for the last 7 days and this month, estimated cost for the current period, a comparison of bills, daily usage, and the reading trend. It also has reading and bill management, a fetch log, separate rates for each household, and day and night themes.
+
+## 2. Constraints
+
+- Python 3.12, CPU only
+- The deployment target is Container Station on a QNAP NAS; other machines with Docker should work in principle
+- For home network use only. **Do not expose it to the internet** (see [Risks](#11-risks-and-technical-debt))
+
+## 3. Context and scope
+
+```
+Taipei Water Dept.  ─┐                       ┌─ Browser (dashboard)
+                     ├─ HTTPS ─▶ water-meter ┤
+Taiwan Water Corp.  ─┘           :8790       ├─ Discord alerts (optional)
+Flow sensor ────────── /api/ingest ─▲        └─ SQLite
+```
+
+Account numbers are sent only to the matching utility's lookup page.
+
+## 4. Solution strategy
+
+| Topic | Approach |
+|---|---|
+| Fetching | One Fetcher per utility; CAPTCHAs are read locally with ddddocr, up to 10 attempts |
+| Deduplication | One record per household and billing period, so repeated fetches are harmless |
+| Usage | Usage between two readings is spread evenly over the days and shown in a lighter color as "estimated" |
+| Cost | Base fee + tiered rates + water conservation fee + sewerage fee, adjustable per household |
+| Sanity checks | A reading that goes backwards is marked "suspect"; a daily average above the limit is marked "pending". Neither counts toward usage |
+
+## 5. Building blocks
+
+```
+src/water_meter/
+  __main__.py      command-line tool
+  config.py        reads config.toml and environment variables
+  meters.py        reads the meter list from WATER_METERS
+  storage.py       SQLite
+  check.py         sanity checks for readings
+  usage.py         cumulative readings → daily usage
+  billing.py       tiered water rates
+  reservoir.py     reservoir storage (Water Resources Agency open data)
+  backfill.py      parses bill lists copied from the utility websites
+  scheduler.py     scheduled jobs
+  notify.py        Discord alerts
+  service.py       business logic
+  dashboard.py     Flask API
+  fetchers/        fetchers for the two utilities
+  templates/       dashboard page
+tests/             automated tests
+```
+
+## 6. Runtime view
+
+All meters are fetched daily at 12:00 (change it in `config.toml`), then again 30, 90 and 240 minutes later to get past short website maintenance. A Discord alert is sent for a new bill or a first failure.
+
+Reservoir data is fetched at 35 minutes past every hour. A failed fetch is retried the next hour, and gaps of up to 24 hours fill in automatically. After 24 checks in a row with no new data, one Discord alert is sent saying whether the cause is a connection failure, an HTTP error, an unexpected format, or a source that has stopped updating. Another is sent on recovery.
+
+### Command line
+
+`uv run --env-file .env` is omitted below:
+
+```bash
+water-meter fetch              # fetch all meters now
+water-meter fetch home_a       # fetch one household
+water-meter add home_a 500     # add a reading by hand
+water-meter summary            # print a summary
+```
+
+To import past bills, select the list on the utility's results page, paste it into a text file, then run:
+
+```bash
+water-meter import-bills home_a bills.txt \
+    --anchor-end-date 2026-10-31 --anchor-end-reading 500
+```
+
+Both `anchor` options are optional. Take them from the end date and current reading (本期指針) on any one bill; they are used to work out the readings for earlier periods.
+
+### API
+
+All endpoints take `?meter=<id>` to select a meter, except `/api/version`, `/api/meters`, `/api/reservoirs*` and `/api/ingest`.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/version` | Version and build time |
+| GET | `/api/meters` | All meters (account numbers masked) |
+| GET | `/api/reservoirs` | Current storage of the Shimen and Feitsui reservoirs |
+| GET | `/api/reservoirs/history?days=30` | Storage over time; `days=0` returns everything, and ranges over 31 days return one point per day |
+| GET | `/api/summary` | Summary |
+| GET | `/api/daily?days=90` | Daily usage |
+| GET | `/api/trend?days=365` | Reading trend |
+| GET / POST | `/api/readings` | List / add readings |
+| PATCH / DELETE | `/api/readings/<id>` | Edit / delete a reading |
+| GET / POST | `/api/bills` | List / add bills |
+| DELETE | `/api/bills/<id>` | Delete a bill |
+| GET / PUT | `/api/settings` | Rate settings |
+| GET | `/api/fetches` | Fetch log |
+| POST | `/api/fetch` | Fetch now |
+| POST | `/api/ingest` | Sensor pushes a cumulative reading (token required) |
+
+Example sensor push. Set `INGEST_TOKEN` in `.env` first:
+
+```bash
+curl -X POST http://192.168.1.10:8790/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" -H "Content-Type: application/json" \
+  -d '{"meter_id": "home_a", "value": 500.5}'
+```
+
+## 7. Deployment
+
+```bash
+cp deploy.env.example deploy.env    # set the NAS SSH alias and paths
+./deploy.sh
+```
+
+After the first deployment, set `WATER_METERS` in `.env` on the NAS and restart the container. Later deployments never overwrite `config.toml`, `.env` or `data/` on the NAS.
+
+## 8. Crosscutting concepts
+
+- **Secrets**: account numbers and tokens live only in `.env`, and NAS connection details only in `deploy.env`. Neither is in git. A test blocks anything that looks like a real account number or internal IP address.
+- **Time**: always Taipei time (UTC+8).
+- **Version**: `pyproject.toml` and `src/water_meter/__init__.py` must match.
+
+## 9. Architecture decisions
+
+- **One Fetcher per utility**: the two websites differ so much that describing them in a config file would be harder to follow.
+- **CAPTCHAs read locally**: no data goes to a third party, at the cost of a larger Docker image.
+- **A single SQLite file**: there is little data, so no separate database server is needed.
+
+The full record is in [CLAUDE.md](CLAUDE.md#9-架構決策architectural-decisions) (Chinese only).
+
+## 10. Quality requirements
+
+```bash
+uv run pytest
+```
+
+- Billed usage and amounts come directly from the utility and are not recalculated
+- A failed fetch affects neither the dashboard nor the other meters
+
+## 11. Risks and technical debt
+
+- **The dashboard has no login**: anyone on the same network can read, change and delete data, so do not open the port to the internet.
+- **Website changes will break fetching**: failures are logged and reported, and the Fetcher then needs updating.
+- **Cost estimates are for reference only**: the defaults are Taiwan Water Corporation rates for a 13 mm meter. Check them against your bill and adjust.
+- **Two meter ids are hard-coded in the front end**: the colors and order of `linkou` and `yangmingshan` are set in `dashboard.html`. Edit that file if you use other ids.
+
+Look up only your own account numbers, and follow the utility websites' terms of use.
+
+## 12. Glossary
+
+| Term | Meaning |
+|---|---|
+| Unit (度) | One cubic meter, or 1,000 liters |
+| Account number (水號) | Customer number at the water utility |
+| Reading (讀數 / 指針) | Cumulative volume shown on the meter |
+| Current period (本期) | From the last meter reading to the next, usually two months |
+
+## License
 
 [MIT License](LICENSE)
