@@ -48,6 +48,13 @@ CREATE TABLE IF NOT EXISTS fetches (
     bills_added INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_fetches_meter_ts ON fetches(meter_id, ts DESC);
+CREATE TABLE IF NOT EXISTS reservoir_levels (
+    reservoir_id TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    volume REAL NOT NULL,
+    capacity REAL NOT NULL,
+    PRIMARY KEY (reservoir_id, ts)
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -174,6 +181,21 @@ class Storage:
         return rows[0] if rows else None
 
     # 設定
+    def save_levels(self, rows: list[dict]) -> None:
+        """水庫逐時蓄水量;同一時刻重抓就覆寫(站方可能事後修正)。"""
+        with self._conn() as c:
+            c.executemany(
+                "INSERT OR REPLACE INTO reservoir_levels (reservoir_id, ts, volume, capacity) "
+                "VALUES (:id, :ts, :volume, :capacity)", rows)
+
+    def levels(self, reservoir_id: str, since: str, daily: bool = False) -> list[dict]:
+        """daily=True 時每天只取最後一筆。"""
+        pick = ("AND ts IN (SELECT MAX(ts) FROM reservoir_levels WHERE reservoir_id = ? GROUP BY substr(ts, 1, 10)) "
+                if daily else "")
+        args = (reservoir_id, since) + ((reservoir_id,) if daily else ())
+        return self._query("SELECT ts, volume, capacity FROM reservoir_levels "
+                           f"WHERE reservoir_id = ? AND ts >= ? {pick}ORDER BY ts", args)
+
     def get_setting(self, key: str, default=None):
         rows = self._query("SELECT value FROM settings WHERE key = ?", (key,))
         return json.loads(rows[0]["value"]) if rows else default

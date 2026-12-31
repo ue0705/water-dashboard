@@ -75,7 +75,7 @@
 | 用量換算 | 讀數是累積量;區間用量 = 線性內插後相減;日分攤用於跨多日的抄表間隔。 |
 | 水費試算 | 每戶獨立的 `Tariff`(基本費 + 分段累進 + 水源保育費 + 污水下水道費),雙月抄表時各段上限自動 x2。 |
 | 合理性檢查 | 讀數倒退 → suspect;超過 `max_per_day` → pending;只有 ok 的讀數進入統計。 |
-| 水庫水情 | 開頁時才抓,成功快取 30 分鐘、失敗 5 分鐘後再試;最後成功值存 `settings`,站方掛掉時顯示舊值並標示。 |
+| 水庫水情 | 每小時 35 分抓一次(啟動時也抓),逐時值累積在 `reservoir_levels`,站方只留 24 小時所以無法回補更早的。開頁時若快取過期也會抓:成功快取 30 分鐘、失敗 5 分鐘後再試;最後成功值存 `settings`,站方掛掉時顯示舊值並標示。 |
 | 前端 | 單一 HTML + Chart.js,兩戶同頁,綠色插畫風,行動裝置響應式。 |
 
 ---
@@ -114,14 +114,14 @@
 | `__main__.py` | CLI(run / fetch / add / import-bills / summary / meters) |
 | `config.py` | 讀 `config.toml` 與環境變數成 `Config` dataclass |
 | `meters.py` | 從 `WATER_METERS` 解析多戶水表登記 |
-| `storage.py` | SQLite schema:meters / readings / bills / fetches / settings |
+| `storage.py` | SQLite schema:meters / readings / bills / fetches / reservoir_levels / settings |
 | `check.py` | 讀數合理性分類器 |
 | `usage.py` | 累積讀數 → 每日用量 / 區間用量(含線性內插、估算標記) |
 | `billing.py` | 分段累進水費計算、月份加法(月底 clamp) |
 | `backfill.py` | 官網複製貼上的水費清單解析器 + 讀數鏈式回推 |
-| `reservoir.py` | 石門/翡翠水庫:水利署開放資料解析 + 快取 |
+| `reservoir.py` | 石門/翡翠水庫:水利署開放資料解析 + 快取 + 走勢 |
 | `notify.py` | Discord webhook(silent if no URL) |
-| `scheduler.py` | APScheduler Asia/Taipei 時區 cron + 重試 |
+| `scheduler.py` | APScheduler Asia/Taipei 時區 cron:中午抓帳單 + 補跑、每小時抓水庫 |
 | `service.py` | `WaterService`:多戶資料協調、`fetch_now()` 編排 |
 | `dashboard.py` | Flask app、API 路由、`/api/version` |
 | `fetchers/base.py` | `BaseFetcher` / `FetchedBill` / `FetchResult` / `FetchError` |
@@ -165,6 +165,7 @@ notify.discord_if_new_or_error()
 Browser GET /         → dashboard.html (Chart.js)
 Browser GET /api/meters → [{ id, name, provider, account_mask }]
 Browser GET /api/reservoirs → { items: [{ id, percent, volume, … }], stale }
+Browser GET /api/reservoirs/history?days=30 → 蓄水量走勢
 Browser GET /api/summary?meter=<id>
 Browser GET /api/daily?meter=<id>&days=90
 Browser POST /api/fetch?meter=<id>  → 立即觸發一次 fetch

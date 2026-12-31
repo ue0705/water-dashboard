@@ -1,8 +1,13 @@
-"""水庫蓄水量:經濟部水利署開放資料(免金鑰),記憶體快取 + 最後成功值存 DB。"""
+"""水庫蓄水量:經濟部水利署開放資料(免金鑰)。
+
+站方每小時一筆、只留最近 24 小時,所以排程每小時抓一次並把逐時值累積在 DB;
+中斷不超過 24 小時的缺口,下次抓取會自動補上。
+"""
 
 import logging
 import threading
 import time
+from datetime import datetime, timedelta
 
 import httpx
 
@@ -54,15 +59,28 @@ def parse(realtime: list[dict], daily: list[dict]) -> list[dict]:
     return out
 
 
-def _download() -> list[dict]:
+def parse_history(realtime: list[dict], daily: list[dict]) -> list[dict]:
+    """逐時蓄水量,供走勢圖累積。空值與 0(站方缺測)略過。"""
+    out = []
+    for item in parse(realtime, daily):
+        code = next(r["code"] for r in RESERVOIRS if r["id"] == item["id"])
+        for x in realtime:
+            volume = _num(x.get("effectivewaterstoragecapacity"))
+            if x.get("reservoiridentifier") == code and volume and item["capacity"]:
+                out.append({"id": item["id"], "ts": x["observationtime"], "volume": volume, "capacity": item["capacity"]})
+    return out
+
+
+def _download() -> tuple[list[dict], list[dict]]:
     with httpx.Client(timeout=15, follow_redirects=True) as c:
         realtime, daily = c.get(REALTIME), c.get(DAILY)
         realtime.raise_for_status()
         daily.raise_for_status()
-        rows = parse(realtime.json(), daily.json())
+        rt, day = realtime.json(), daily.json()
+    rows = parse(rt, day)
     if any(r["percent"] is None for r in rows):
         raise ValueError("水利署資料缺少蓄水量或容量")
-    return rows
+    return rows, parse_history(rt, day)
 
 
 class ReservoirCache:
@@ -72,15 +90,27 @@ class ReservoirCache:
         self._next = 0.0
         self._stale = False
 
-    def get(self) -> dict:
+    def get(self, force: bool = False) -> dict:
         """抓失敗就回上一次成功的值並標 stale;從沒成功過則 items 為空。"""
         with self._lock:
-            if time.monotonic() >= self._next:
+            if force or time.monotonic() >= self._next:
                 try:
-                    self.store.set_setting(_KEY, _download())
+                    items, history = _download()
+                    self.store.save_levels(history)
+                    self.store.set_setting(_KEY, items)
                     self._stale, wait = False, TTL
                 except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as e:
                     LOG.warning("水庫資料抓取失敗:%s", e)
                     self._stale, wait = True, RETRY_AFTER
                 self._next = time.monotonic() + wait
             return {"items": self.store.get_setting(_KEY, []), "stale": self._stale}
+
+    def history(self, days: int) -> list[dict]:
+        """days=0 為全部。超過 31 天改為每日一點,免得圖太密。"""
+        since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds") if days else ""
+        daily = days == 0 or days > 31
+        if days == 0:  # 剛開始累積時,「全部」仍用逐時值才看得出變化
+            oldest = [p[0]["ts"] for r in RESERVOIRS if (p := self.store.levels(r["id"], ""))]
+            daily = bool(oldest) and datetime.now() - datetime.fromisoformat(min(oldest)) > timedelta(days=31)
+        return [{"id": r["id"], "name": r["name"], "serves": r["serves"], "daily": daily,
+                 "points": self.store.levels(r["id"], since, daily)} for r in RESERVOIRS]
