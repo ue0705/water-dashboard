@@ -257,6 +257,10 @@ def test_reservoir_api_caches_and_falls_back(svc, monkeypatch):
     assert d["stale"] is True and d["items"][1]["percent"] == 75
 
 
+def test_storage_waits_for_busy_database(svc):
+    assert svc.store._conn().execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+
+
 def test_sync_status_reports_each_failure(svc, monkeypatch):
     c = create_app(svc).test_client()
     assert len(c.get("/api/sync").json["problems"]) == 3  # 兩戶與水庫都還沒抓過
