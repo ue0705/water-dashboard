@@ -28,6 +28,7 @@ _KEY = "reservoirs"
 _WATCH = "reservoirs_watch"  # 連續失敗計數,存 DB 以免重啟歸零
 ALERT_AFTER = 24     # 連續幾次每小時抓取沒有新資料就發 Discord
 TTL = 30 * 60        # 成功後多久才再抓
+MAX_AGE = timedelta(hours=3)  # 站方每小時一筆、約半小時後上架,超過這麼久就是停更
 RETRY_AFTER = 5 * 60  # 失敗後多久才再試,避免一直打站方
 
 
@@ -118,6 +119,16 @@ class ReservoirCache:
                     self._stale, self._error, wait = True, _reason(e), RETRY_AFTER
                 self._next = time.monotonic() + wait
             return {"items": self.store.get_setting(_KEY, []), "stale": self._stale}
+
+    def problem(self) -> str:
+        """目前的同步問題,正常則為空字串。只看已知狀態,不會觸發抓取。"""
+        items = self.store.get_setting(_KEY, [])
+        if self._stale or not items:
+            return self._error or "還沒有抓到資料"
+        oldest = min(r["ts"] for r in items)  # 任一座停更都算
+        if datetime.now() - datetime.fromisoformat(oldest) > MAX_AGE:
+            return f"觀測時間停在 {oldest[:16].replace('T', ' ')}"
+        return ""
 
     def hourly(self) -> None:
         """排程用:抓一次,並記錄連續幾次沒拿到新觀測值;滿 ALERT_AFTER 次發一次 Discord。"""

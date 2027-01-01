@@ -81,6 +81,15 @@ button { font: inherit; color: var(--text-primary); cursor: pointer; }
 .reservoir .pct { font-size: 58px; font-weight: 700; fill: #fff; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .reservoir .rain { display: none; }
 .reservoir.raining .rain { display: block; }
+/* 太陽(夜色是月亮)的表情:笑臉=同步正常,哭臉=有資料沒同步到;還沒查到狀態前不畫臉 */
+.face { display: none; fill: #6b4a12; }
+.face path { fill: none; stroke: #6b4a12; stroke-width: 2.2; stroke-linecap: round; }
+.face .tear { fill: #2f8fd0; stroke: none; }
+:root[data-theme="dark"] .face { fill: #33485a; }
+:root[data-theme="dark"] .face path:not(.tear) { stroke: #33485a; }
+[data-sync] .face { display: block; }
+[data-sync="ok"] .sad, [data-sync="fail"] .happy { display: none; }
+.res-source.sync-problems { color: var(--critical); font-weight: 500; }
 .res-info { flex: 1; background: var(--surface); padding: 14px 24px 16px; }
 .reservoir + .reservoir .res-info { border-left: 1px solid var(--border); }
 .res-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
@@ -286,7 +295,12 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
           <clipPath id="basin-feitsui"><path d="M 40 100 C 66 170 100 232 160 262 Q 230 280 380 272 C 360 220 358 150 374 100 Z"/></clipPath>
           <linearGradient id="water-feitsui" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--water-a)"/><stop offset="1" stop-color="var(--water-b)"/></linearGradient>
         </defs>
-        <g class="dark-only" fill="#e8f0ea"><circle class="star" cx="60" cy="60" r="1.4"/><circle class="star" cx="180" cy="34" r="1.4"/><circle class="star" cx="400" cy="40" r="1.4"/><circle class="star" cx="575" cy="30" r="1.4"/></g><circle class="light-only" cx="520" cy="66" r="24" fill="#ffd888"/><circle class="dark-only" cx="520" cy="66" r="20" fill="#d8e4e8"/>
+        <g class="dark-only" fill="#e8f0ea"><circle class="star" cx="60" cy="60" r="1.4"/><circle class="star" cx="180" cy="34" r="1.4"/><circle class="star" cx="400" cy="40" r="1.4"/><circle class="star" cx="575" cy="30" r="1.4"/></g>
+        <g id="sync-face" transform="translate(520 66)"><title></title>
+          <circle class="light-only" r="21" fill="#ffd888"/><circle class="dark-only" r="20" fill="#d8e4e8"/>
+          <g class="face"><circle cx="-7" cy="-4" r="2.3"/><circle cx="7" cy="-4" r="2.3"/>
+            <path class="happy" d="M -8 5 Q 0 13.5 8 5"/><path class="sad" d="M -7 11 Q 0 3.5 7 11"/>
+            <path class="sad tear" d="M -8.5 1 q -3.4 5 0 6.6 q 3.4 -1.6 0 -6.6 Z"/><path class="sad tear" d="M 8.5 1 q -3.4 5 0 6.6 q 3.4 -1.6 0 -6.6 Z"/></g></g>
         <path d="M 0 120 Q 60 84 130 92 T 290 48 T 450 88 T 600 60 V 300 H 0 Z" fill="var(--hill-far)"/>
         <g transform="translate(150 62)"><g fill="#fff" opacity=".9"><ellipse rx="40" ry="14"/><ellipse cx="22" cy="-8" rx="25" ry="16"/><ellipse cx="-18" cy="-5" rx="21" ry="13"/></g>
         <g class="rain" fill="#3a86bd"><ellipse class="rain-drop" cx="-20" cy="22" rx="1.8" ry="4.5"/><ellipse class="rain-drop" cx="-5" cy="22" rx="1.8" ry="4.5"/><ellipse class="rain-drop" cx="10" cy="22" rx="1.8" ry="4.5"/><ellipse class="rain-drop" cx="25" cy="22" rx="1.8" ry="4.5"/></g></g>
@@ -315,6 +329,7 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
     </article>
   </div>
   <div class="res-source" id="res-source">資料來源:經濟部水利署開放資料</div>
+  <div class="res-source sync-problems" id="sync-problems" role="status" hidden></div>
 </header>
 
 <main id="main">
@@ -522,6 +537,19 @@ async function loadReservoirs() {
   const ts = d.items.map(r => r.ts).sort()[0].slice(0, 16).replace("T", " ");
   $("#res-source").textContent = `資料來源:經濟部水利署開放資料,觀測時間 ${ts}` + (d.stale ? "(目前連不上,顯示上次的資料)" : "");
 }
+
+async function loadSync() {
+  let d;
+  try { d = await api("/api/sync"); } catch { d = { ok: false, problems: ["連不上儀表板伺服器"] }; }
+  const face = $("#sync-face"), why = d.problems.join("；");
+  face.dataset.sync = d.ok ? "ok" : "fail";
+  $("title", face).textContent = d.ok ? "資料同步正常" : "同步異常:" + why;
+  $("#sync-problems").hidden = d.ok;
+  $("#sync-problems").textContent = d.ok ? "" : "同步異常:" + why;
+}
+
+// 先等水庫抓完再查狀態,表情才會反映這一次的結果
+const refreshHero = () => loadReservoirs().then(() => Promise.all([loadLevels(), loadSync()]));
 
 function chartBase() {
   return {
@@ -746,8 +774,8 @@ function selectMeter(m) {
 }
 
 async function init() {
-  loadReservoirs().then(loadLevels);  // 不 await:水利署慢或掛掉都不該拖住用水資料
-  setInterval(() => loadReservoirs().then(loadLevels), 30 * 60 * 1000);
+  refreshHero();  // 不 await:水利署慢或掛掉都不該拖住用水資料
+  setInterval(refreshHero, 30 * 60 * 1000);
   meters = await (await fetch("/api/meters")).json();
   // 林口排在主位(左/第一分頁),因為未來流量感測器會先裝在那;其餘維持原本順序
   meters.sort((a, b) => (b.id === "linkou") - (a.id === "linkou"));
@@ -846,6 +874,7 @@ $("#fetch-btn").addEventListener("click", async () => {
   try {
     const results = await Promise.all(meters.map(m => api(q("/api/fetch", m.id), { method: "POST" })));
     const parts = meters.map((m, i) => `${m.name}: ${results[i].ok ? "✓" : "✕"} ${results[i].message}`);
+    loadSync();
     alert(parts.join("\n"));
     refreshAll();
   } catch (err) { alert(err.message); }

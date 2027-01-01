@@ -56,7 +56,7 @@ uv run --env-file .env water-meter run --dev           # http://127.0.0.1:8790/
 - 資料留在本機的 SQLite,不依賴雲端服務
 - 預留感測器介面,之後可接流量計看即時用量
 
-頁首畫出石門、翡翠兩座水庫,水面高度就是目前蓄水率,並顯示蓄水量、水位、單日進出水與集水區雨量(經濟部水利署開放資料,免金鑰)。站方每小時更新一筆、只留最近 24 小時,所以程式每小時抓一次並存進資料庫,累積成蓄水量走勢圖。
+頁首畫出石門、翡翠兩座水庫,水面高度就是目前蓄水率,並顯示蓄水量、水位、單日進出水與集水區雨量(經濟部水利署開放資料,免金鑰)。太陽(夜色是月亮)笑臉代表帳單與水庫都同步正常,哭臉代表有資料沒同步到,下方會寫出原因。站方每小時更新一筆、只留最近 24 小時,所以程式每小時抓一次並存進資料庫,累積成蓄水量走勢圖。
 
 儀表板提供:目前度數、近 7 天與本月用量、本期水費試算與預估、每期帳單比較、每日用水圖、度數走勢、讀數與帳單管理、抓取紀錄、每戶獨立的費率設定、日夜主題。
 
@@ -137,7 +137,7 @@ water-meter import-bills home_a bills.txt \
 
 ### API
 
-除了 `/api/version`、`/api/meters`、`/api/reservoirs*` 和 `/api/ingest`,都用 `?meter=<id>` 指定水表。
+除了 `/api/version`、`/api/sync`、`/api/meters`、`/api/reservoirs*` 和 `/api/ingest`,都用 `?meter=<id>` 指定水表。
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
@@ -145,6 +145,7 @@ water-meter import-bills home_a bills.txt \
 | GET | `/api/meters` | 所有水表(水號已遮罩) |
 | GET | `/api/reservoirs` | 石門、翡翠水庫目前蓄水量 |
 | GET | `/api/reservoirs/history?days=30` | 蓄水量走勢,`days=0` 為全部;超過 31 天每日一點 |
+| GET | `/api/sync` | 同步是否正常與異常原因 |
 | GET | `/api/summary` | 摘要 |
 | GET | `/api/daily?days=90` | 每日用量 |
 | GET | `/api/trend?days=365` | 度數走勢 |
@@ -281,7 +282,7 @@ uv run --env-file .env water-meter run --dev           # http://127.0.0.1:8790/
 - Data stays in a local SQLite file, with no dependence on cloud services
 - A sensor endpoint is ready, so a flow meter can be added later for live usage
 
-The page header draws the Shimen and Feitsui reservoirs. The water surface shows the current storage percentage, alongside storage volume, water level, daily inflow and outflow, and rainfall in the catchment (Water Resources Agency open data, no API key needed). The source publishes one record per hour and keeps only the last 24 hours, so the program fetches hourly and stores the records to build a storage chart.
+The page header draws the Shimen and Feitsui reservoirs. The water surface shows the current storage percentage, alongside storage volume, water level, daily inflow and outflow, and rainfall in the catchment (Water Resources Agency open data, no API key needed). The sun (the moon at night) smiles when bills and reservoir data are syncing normally and cries when something failed to sync, with the reason shown below. The source publishes one record per hour and keeps only the last 24 hours, so the program fetches hourly and stores the records to build a storage chart.
 
 The dashboard shows the current reading, usage for the last 7 days and this month, estimated cost for the current period, a comparison of bills, daily usage, and the reading trend. It also has reading and bill management, a fetch log, separate rates for each household, and day and night themes.
 
@@ -362,7 +363,7 @@ Both `anchor` options are optional. Take them from the end date and current read
 
 ### API
 
-All endpoints take `?meter=<id>` to select a meter, except `/api/version`, `/api/meters`, `/api/reservoirs*` and `/api/ingest`.
+All endpoints take `?meter=<id>` to select a meter, except `/api/version`, `/api/sync`, `/api/meters`, `/api/reservoirs*` and `/api/ingest`.
 
 | Method | Path | Description |
 |---|---|---|
@@ -370,6 +371,7 @@ All endpoints take `?meter=<id>` to select a meter, except `/api/version`, `/api
 | GET | `/api/meters` | All meters (account numbers masked) |
 | GET | `/api/reservoirs` | Current storage of the Shimen and Feitsui reservoirs |
 | GET | `/api/reservoirs/history?days=30` | Storage over time; `days=0` returns everything, and ranges over 31 days return one point per day |
+| GET | `/api/sync` | Whether syncing is healthy, and any problems |
 | GET | `/api/summary` | Summary |
 | GET | `/api/daily?days=90` | Daily usage |
 | GET | `/api/trend?days=365` | Reading trend |

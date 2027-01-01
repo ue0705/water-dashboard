@@ -57,6 +57,10 @@ def create_app(svc: WaterService) -> Flask:
     def reservoir_history():
         return jsonify(svc.reservoirs.history(min(max(request.args.get("days", 30, type=int), 0), 3650)))
 
+    @app.get("/api/sync")
+    def sync_status():
+        return jsonify(svc.sync_status())
+
     @app.get("/api/summary")
     def summary():
         return jsonify(svc.summary(meter_id()))
