@@ -257,6 +257,35 @@ def test_reservoir_api_caches_and_falls_back(svc, monkeypatch):
     assert d["stale"] is True and d["items"][1]["percent"] == 75
 
 
+def test_sync_status_reports_each_failure(svc, monkeypatch):
+    c = create_app(svc).test_client()
+    assert len(c.get("/api/sync").json["problems"]) == 3  # 兩戶與水庫都還沒抓過
+
+    def good(age=0):
+        ts = (datetime.now() - timedelta(hours=age)).isoformat(timespec="seconds")
+        return lambda: ([{"id": "shimen", "ts": ts}, {"id": "feitsui", "ts": ts}], [])
+
+    def down():
+        raise reservoir.httpx.ConnectError("down")
+
+    def after(download):
+        monkeypatch.setattr(reservoir, "_download", download)
+        svc.reservoirs.get(force=True)
+        return c.get("/api/sync").json
+
+    for m in svc.meters:
+        svc.store.log_fetch(m.id, True, 1, "ok", 0)
+    assert after(good()) == {"ok": True, "problems": []}
+    assert "連不上" in after(down)["problems"][0]
+    assert "觀測時間停在" in after(good(age=5))["problems"][0]  # 網站正常但停更
+    assert after(good())["ok"]
+    with svc.store._conn() as conn:  # 排程停擺:最後一次成功是兩天前
+        conn.execute("UPDATE fetches SET ts = datetime('now', 'localtime', '-2 days') WHERE meter_id = 'linkou'")
+    assert "林口帳單" in c.get("/api/sync").json["problems"][0]
+    svc.store.log_fetch("linkou", False, 1, "網站維護中", 0)
+    assert c.get("/api/sync").json["problems"] == ["林口帳單:網站維護中"]
+
+
 def test_scheduler_fetches_reservoirs_on_start(svc, monkeypatch):
     done = threading.Event()
     monkeypatch.setattr(svc.reservoirs, "hourly", done.set)

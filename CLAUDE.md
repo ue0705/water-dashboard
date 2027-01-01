@@ -166,6 +166,7 @@ Browser GET /         → dashboard.html (Chart.js)
 Browser GET /api/meters → [{ id, name, provider, account_mask }]
 Browser GET /api/reservoirs → { items: [{ id, percent, volume, … }], stale }
 Browser GET /api/reservoirs/history?days=30 → 蓄水量走勢
+Browser GET /api/sync → { ok, problems }(頁首太陽笑臉/哭臉)
 Browser GET /api/summary?meter=<id>
 Browser GET /api/daily?meter=<id>&days=90
 Browser POST /api/fetch?meter=<id>  → 立即觸發一次 fetch
