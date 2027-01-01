@@ -25,6 +25,7 @@ RESERVOIRS = [
     {"id": "feitsui", "code": "10205", "name": "翡翠水庫", "serves": "陽明山"},
 ]
 _KEY = "reservoirs"
+_AT = "reservoirs_at"  # 最後一次抓取成功的時間
 _WATCH = "reservoirs_watch"  # 連續失敗計數,存 DB 以免重啟歸零
 ALERT_AFTER = 24     # 連續幾次每小時抓取沒有新資料就發 Discord
 TTL = 30 * 60        # 成功後多久才再抓
@@ -113,6 +114,7 @@ class ReservoirCache:
                     items, history = _download()
                     self.store.save_levels(history)
                     self.store.set_setting(_KEY, items)
+                    self.store.set_setting(_AT, datetime.now().isoformat(sep=" ", timespec="seconds"))
                     self._stale, self._error, wait = False, "", TTL
                 except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as e:
                     LOG.warning("水庫資料抓取失敗:%s", e)
@@ -120,15 +122,18 @@ class ReservoirCache:
                 self._next = time.monotonic() + wait
             return {"items": self.store.get_setting(_KEY, []), "stale": self._stale}
 
-    def problem(self) -> str:
-        """目前的同步問題,正常則為空字串。只看已知狀態,不會觸發抓取。"""
-        items = self.store.get_setting(_KEY, [])
-        if self._stale or not items:
-            return self._error or "還沒有抓到資料"
-        oldest = min(r["ts"] for r in items)  # 任一座停更都算
-        if datetime.now() - datetime.fromisoformat(oldest) > MAX_AGE:
-            return f"觀測時間停在 {oldest[:16].replace('T', ' ')}"
-        return ""
+    def status(self) -> list[dict]:
+        """每座水庫的同步狀態。只看已知狀態,不會觸發抓取。"""
+        items = {r["id"]: r for r in self.store.get_setting(_KEY, [])}
+        last, out = self.store.get_setting(_AT, None), []
+        for r in RESERVOIRS:
+            error, ts = "", items.get(r["id"], {}).get("ts")
+            if self._stale or not ts:
+                error = self._error or "還沒有抓到資料"
+            elif datetime.now() - datetime.fromisoformat(ts) > MAX_AGE:
+                error = f"觀測時間停在 {ts[:16].replace('T', ' ')}"
+            out.append({"name": r["name"], "ok": not error, "last": last, "error": error})
+        return out
 
     def hourly(self) -> None:
         """排程用:抓一次,並記錄連續幾次沒拿到新觀測值;滿 ALERT_AFTER 次發一次 Discord。"""

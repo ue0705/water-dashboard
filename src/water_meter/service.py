@@ -203,19 +203,20 @@ class WaterService:
         return next((m for m in self.meters if m.id == meter_id), None)
 
     def sync_status(self) -> dict:
-        """每戶最近一次抓取與水庫資料都正常才算 ok;problems 是給人看的原因。"""
-        problems = []
+        """逐項列出同步狀態;每戶最近一次抓取與兩座水庫都正常才算 ok。"""
+        items = []
         for m in self.meters:
-            last = next(iter(self.store.fetches(m.id, limit=1)), None)
+            last, good = next(iter(self.store.fetches(m.id, limit=1)), None), self.store.last_success(m.id)
+            error = ""
             if not last:
-                problems.append(f"{m.name}帳單:還沒有抓取過")
+                error = "還沒有抓取過"
             elif not last["ok"]:
-                problems.append(f"{m.name}帳單:{last['message']}")
+                error = last["message"]
             elif datetime.now() - datetime.fromisoformat(last["ts"]) > FETCH_MAX_AGE:
-                problems.append(f"{m.name}帳單:{last['ts'][:16]} 之後沒有再抓取")
-        if reason := self.reservoirs.problem():
-            problems.append(f"水庫:{reason}")
-        return {"ok": not problems, "problems": problems}
+                error = f"{last['ts'][:16]} 之後沒有再抓取"
+            items.append({"name": f"{m.name}帳單", "ok": not error, "last": good and good["ts"], "error": error})
+        items += self.reservoirs.status()
+        return {"ok": all(x["ok"] for x in items), "items": items}
 
     def fetch_now(self, meter_id: str) -> dict:
         m = self.meter(meter_id)

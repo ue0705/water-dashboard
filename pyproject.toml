@@ -1,6 +1,6 @@
 [project]
 name = "water-meter"
-version = "0.7.1"
+version = "0.8.0"
 description = "自架用水量儀表板：手動/帳單讀數、用量換算、水費估算"
 readme = "README.md"
 requires-python = ">=3.12"
