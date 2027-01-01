@@ -74,7 +74,7 @@ class Storage:
             c.executescript(SCHEMA)
 
     def _conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path)
+        conn = sqlite3.connect(self.path, timeout=30)  # NAS 忙碌(如部署 build)時寫入會變慢,預設 5 秒不夠
         conn.row_factory = sqlite3.Row
         return conn
 
