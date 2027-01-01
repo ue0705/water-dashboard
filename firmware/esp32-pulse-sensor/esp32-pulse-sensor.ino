@@ -4,8 +4,8 @@
 // NAS 上的 water-meter /api/ingest。斷電 pulse 不會掉(NVS),斷網 POST
 // 不會丟(RAM queue)。
 //
-// 目標板:ESP32-C3 SuperMini(預設)或任何 ESP32 Arduino core 支援的板。
-// 需要 Arduino IDE 2.x + esp32 board support >= 3.0。
+// 目標板:M5Stack Atom Lite(Arduino IDE 的 Board 選「M5Atom」)。
+// 需要 Arduino IDE 2.x + esp32 board support >= 3.1(要有 rgbLedWrite)。
 //
 // 先複製 config.example.h → config.h 並填好自己的設定(baseline、METER_ID 等),
 // 再複製 wifi_config.example.h → wifi_config.h 填 SSID/password,才能編譯。
@@ -133,6 +133,19 @@ void flushQueue() {
   }
 }
 
+// ---------------- LED ----------------
+// Atom Lite 的燈是 SK6812(可定址 RGB),digitalWrite 點不亮,要用 rgbLedWrite。
+// 有 WiFi:綠燈每秒切換;沒 WiFi:紅燈每 0.2 秒切換。只在狀態改變時才寫。
+void updateLed(unsigned long now) {
+  static int last = -1;
+  bool online = WiFi.isConnected();
+  bool on = (now / (online ? 1000 : 200)) & 1;
+  int state = !on ? 0 : (online ? 1 : 2);
+  if (state == last) return;
+  last = state;
+  rgbLedWrite(LED_PIN, state == 2 ? LED_BRIGHTNESS : 0, state == 1 ? LED_BRIGHTNESS : 0, 0);
+}
+
 // ---------------- setup ----------------
 void setup() {
   Serial.begin(115200);
@@ -152,7 +165,7 @@ void setup() {
   attachInterrupt(PULSE_PIN, onPulse, FALLING);
   Serial.printf("[GPIO] pulse pin = %d (INPUT_PULLUP, FALLING)\n", PULSE_PIN);
 
-  pinMode(LED_PIN, OUTPUT);
+  rgbLedWrite(LED_PIN, 0, 0, LED_BRIGHTNESS);  // 開機連線中:藍燈
 
   connectWifi();
 
@@ -186,8 +199,7 @@ void loop() {
     }
   }
 
-  // LED 心跳:有 WiFi 慢閃、沒 WiFi 快閃
-  digitalWrite(LED_PIN, (now / (WiFi.isConnected() ? 1000 : 200)) & 1);
+  updateLed(now);
 
   delay(50);
 }

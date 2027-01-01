@@ -3,53 +3,53 @@
 把 YF-B10(或任何 Hall-effect 方波輸出的流量計)的 pulse 讀進 ESP32,
 換算累積度數(m³),定期 POST 到 water-meter 儀表板的 `/api/ingest`。
 
-## 推薦硬體
+## 硬體
 
-| 用途 | 推薦板 | 大約價 |
-|---|---|---|
-| 最便宜,藏天花板 | **ESP32-C3 SuperMini**(蝦皮/露天都有) | NT$ 150-200 |
-| 想現場看瞬時流量 + 連線狀態 | **LILYGO T-Display-S3**(ESP32-S3 + 1.9" TFT) | NT$ 550-700 |
-| 24×24mm 鋁殼 + Grove 免焊 | **M5Stack ATOM Lite / ATOM S3 Lite** | NT$ 300-450 |
+| 零件 | 說明 |
+|---|---|
+| **M5Stack Atom Lite** | ESP32 主控,有外殼、USB-C 供電、內建 2.4GHz Wi-Fi |
+| **帝江 B10-S** 流量計 | YF-B10 的不鏽鋼版:G1 外牙、長 58mm、2~50 L/min、±5%、標示 595 pulse/L |
+| **5V/3.3V 雙向電平轉換模組** | 把感測器的 5V 訊號降到 3.3V |
 
-預設 `config.example.h` 腳位是 ESP32-C3 SuperMini;換板改 `PULSE_PIN` 和 `LED_PIN`。
+流量低於 2 L/min 不保證準,滴漏和馬桶微漏測不到。本體箭頭要對準水流方向。
+
+換別的 ESP32 板要改 `config.h` 的 `PULSE_PIN`、`LED_PIN`;板上的燈不是可定址 RGB 的話,`updateLed()` 也要改。
 
 ## 接線
 
-選用 **帝江 B10-S**(YF-B10 的不鏽鋼版):G1 外牙、長 58mm、2~50 L/min、±5%、標示 595 pulse/L。
-低於 2 L/min 不保證準,滴漏和馬桶微漏測不到。本體箭頭要對準水流方向。
+**先拔掉 USB 再接線。** Atom Lite 用底部排母,孔位以機身上印的字為準:
 
-共 3 條線:
-
-| YF-B10 線色 | 接到 ESP32 |
+| 從 | 接到 |
 |---|---|
-| 紅(+5V) | 5V / VIN |
-| 黑(GND) | GND |
-| 黃(pulse) | **經分壓**再接 `PULSE_PIN`(ESP32-C3 預設 GPIO 10) |
+| Atom `5V` | 轉換模組 `HV`、感測器**紅線** |
+| Atom `3V3` | 轉換模組 `LV` |
+| Atom `GND` | 轉換模組兩側 `GND`、感測器**黑線** |
+| 感測器**黃線** | 轉換模組 `HV1` |
+| 轉換模組 `LV1` | Atom `G22` |
 
-- ESP32 的 USB-C 5V 可以直接餵 YF-B10,不用另外電源
-- **黃線不能直接接 ESP32**:B10-S 規格標示高電位 >4.7V(5V 供電),ESP32 只能承受 3.3V。
-  分壓:黃線 → 10kΩ → GPIO,GPIO → 20kΩ → GND。接 GPIO 前先用電表確認分壓後不超過 3.3V
-- 長線(>1m)建議在 pulse 線末端並 0.1μF 陶瓷電容濾雜訊
+- **黃線不能直接接 Atom**:B10-S 高電位 >4.7V(5V 供電),ESP32 腳位只能承受 3.3V
+- 接 `G22` 之前先插上 USB,用電表量 `LV1` 對 `GND`,**不超過 3.3V** 才接;接之前再拔掉 USB
+- Atom 的 USB-C 5V 可以直接餵感測器,不用另外電源
 
 ## 燒錄步驟
 
-1. **Arduino IDE 2.x** 安裝好,到 Boards Manager 裝 `esp32 by Espressif Systems`(>= 3.0)
-2. clone 這個 repo,打開 `firmware/esp32-pulse-sensor/sensor.ino`
+1. **Arduino IDE 2.x** 安裝好,到 Boards Manager 裝 `esp32 by Espressif Systems`(>= 3.1)
+2. clone 這個 repo,打開 `firmware/esp32-pulse-sensor/esp32-pulse-sensor.ino`
 3. 複製 `config.example.h` → `config.h`,編輯:
    - `METER_ID`:跟 NAS `.env` 的 `WATER_METERS` 裡的 id 一致(例:`linkou`)
    - `BASELINE_M3`:裝 sensor 當下的水表度數(讀不到就用帳單指針推估,見 config 註解)
    - `PULSES_PER_LITER`:B10-S 先用 `570`,裝好再校正
-   - `PULSE_PIN` / `LED_PIN`:依你的 ESP32 板型
+   - `PULSE_PIN` / `LED_PIN`:Atom Lite 不用改
    - `DASHBOARD_URL`:內網 NAS IP 加埠 8790
    - `INGEST_TOKEN`:從 NAS 的 `.env` 複製 `INGEST_TOKEN=` 的值
 4. 複製 `wifi_config.example.h` → `wifi_config.h`,填家裡 WiFi SSID/密碼
-5. Board 選「ESP32C3 Dev Module」(C3 SuperMini)或對應板型,Port 選那顆 ESP32
+5. Board 選「**M5Atom**」(不是 M5AtomS3),Port 選那顆 Atom
 6. 按上傳 → 開 Serial Monitor @ 115200 看 log:
    ```
    === water-meter pulse sensor 啟動 ===
    meter_id = linkou · baseline = 500.000 m³ · pulses/L = 570
    [NVS] 復原累積 pulse = 0
-   [GPIO] pulse pin = 10 (INPUT_PULLUP, FALLING)
+   [GPIO] pulse pin = 22 (INPUT_PULLUP, FALLING)
    [WiFi] 連線 your-ssid ... OK
    [WiFi] IP = <ESP32 的 IP> · RSSI = -62 dBm
    [POST] {"meter_id":"linkou","value":500.000} → 201 OK
@@ -61,7 +61,7 @@
 - **持久化**:每 60 秒把累積 pulse 存 NVS(flash),斷電最多掉 1 分鐘
 - **上傳**:每 5 分鐘(`POST_INTERVAL_MS`)POST 當前累積 m³ 到 `/api/ingest`
 - **離線補送**:WiFi / NAS 斷線時,最新讀數放 RAM queue(可存 2 小時),連線恢復送最新那筆(dashboard 收到累積值,中間細節自動補齊)
-- **LED 心跳**:有 WiFi 慢閃(1 Hz),斷 WiFi 快閃(5 Hz)
+- **LED**:開機連線中亮藍燈;有 WiFi 時綠燈慢閃;斷 WiFi 時紅燈快閃
 - **看門狗**:30 秒內 `loop()` 沒跑會自動重開
 
 ## 校準
@@ -94,21 +94,21 @@
    ```
 2. **擦掉整個 ESP32 flash**(終極方法):
    ```bash
-   esptool.py --port /dev/cu.usbmodem101 erase_flash
+   esptool.py --port <Atom 的序列埠> erase_flash
    ```
-   然後重新燒 sensor.ino
+   然後重新燒錄
 
 ## 故障排除
 
 | 症狀 | 原因 / 解法 |
 |---|---|
-| Serial 一直 `[WiFi] 失敗` | SSID 或密碼錯;家裡 WiFi 不是 2.4 GHz(C3 只支援 2.4) |
+| Serial 一直 `[WiFi] 失敗` | SSID 或密碼錯;家裡 WiFi 不是 2.4 GHz(Atom Lite 只支援 2.4) |
 | POST 都是 `401` | `INGEST_TOKEN` 跟 NAS `.env` 對不起來,或 header 格式錯 |
 | POST 都是 `403` | NAS 的 `.env` 還沒設 `INGEST_TOKEN`,設好要重啟容器 |
 | POST 都是 `400` | `METER_ID` 跟 NAS 的 `WATER_METERS` 對不上 |
 | POST 都是 `connect refused` | NAS IP 錯、埠 8790 沒開、NAS 掛了 |
-| LED 慢閃但讀數不動 | 感測器沒轉:水流低於 2 L/min(B10-S 最低限)或接線鬆 |
-| 讀數暴衝 | pulse 線接到會 bounce 的腳位(例如 strap pin),改到 GPIO 10 以上 |
+| 綠燈慢閃但讀數不動 | 感測器沒轉:水流低於 2 L/min(B10-S 最低限)或接線鬆 |
+| 讀數暴衝 | 訊號線太長或接觸不良而受干擾;縮短線、確認共地,或在 `HV1` 對 `GND` 並 0.1μF 陶瓷電容 |
 
 ## 跟 gas_camera / taipower-ami 的關係
 
