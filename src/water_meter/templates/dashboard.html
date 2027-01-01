@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>用水量儀表板</title>
-<script>document.documentElement.dataset.theme = localStorage.getItem("water-theme") || "light";</script>
+<script>
+// 放在 <head> 先決定顏色,避免載入時閃一下。自動:06:00–18:00 日色,其餘夜色
+const themeMode = () => { const m = localStorage.getItem("water-theme"); return m === "light" || m === "dark" ? m : "auto"; };
+const resolveTheme = (mode, h = new Date().getHours()) => mode !== "auto" ? mode : h >= 6 && h < 18 ? "light" : "dark";
+document.documentElement.dataset.theme = resolveTheme(themeMode());
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
@@ -81,12 +86,28 @@ button { font: inherit; color: var(--text-primary); cursor: pointer; }
 .reservoir .pct { font-size: 58px; font-weight: 700; fill: #fff; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .reservoir .rain { display: none; }
 .reservoir.raining .rain { display: block; }
-/* 太陽(夜色是月亮)的表情:笑臉=同步正常,哭臉=有資料沒同步到;還沒查到狀態前不畫臉 */
-.face { display: none; fill: #6b4a12; }
-.face path { fill: none; stroke: #6b4a12; stroke-width: 2.2; stroke-linecap: round; }
+/* 太陽(夜色是彎月)的表情:笑臉=同步正常,哭臉=有資料沒同步到;還沒查到狀態前不畫臉 */
+.halo { fill: #ffd97a; transform-origin: 0 0; animation: glow 5s ease-in-out infinite; }
+.face { display: none; fill: #6b4a12; transform: scale(1.45); }
+.face path { fill: none; stroke: #6b4a12; stroke-width: 2; stroke-linecap: round; }
 .face .tear { fill: #2f8fd0; stroke: none; }
-:root[data-theme="dark"] .face { fill: #33485a; }
-:root[data-theme="dark"] .face path:not(.tear) { stroke: #33485a; }
+:root[data-theme="dark"] .halo { fill: #f7e7a6; opacity: .4; }
+:root[data-theme="dark"] .face { transform: translate(-15px, 10px) scale(.72); }
+.scene { position: relative; }
+.sync-btn { position: absolute; left: 86.67%; top: 22%; width: 11%; min-width: 44px; aspect-ratio: 1; transform: translate(-50%, -50%); padding: 0; border: 0; border-radius: 50%; background: none; cursor: help; }
+.sync-btn:focus-visible { outline: 2px solid var(--accent); }
+.sync-tip { position: absolute; z-index: 5; visibility: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; width: max-content; max-width: min(340px, calc(100% - 20px)); padding: 12px 14px; border-radius: 12px; background: var(--surface); color: var(--text-primary); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(10, 30, 20, .22); font-size: 13px; }
+.sync-tip.show { visibility: visible; opacity: 1; }
+.sync-tip strong { font-size: 15px; }
+.sync-tip .sum { color: var(--text-secondary); font-size: 12px; }
+.sync-tip ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 5px; }
+.sync-tip li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 18px; }
+.sync-tip time { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.sync-tip .bad span, .sync-tip em { color: var(--critical); font-weight: 500; }
+.sync-tip em { flex-basis: 100%; font-style: normal; font-size: 12px; overflow-wrap: anywhere; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); overflow: hidden; }
+.seg button { min-height: 34px; padding: 0 12px; border: 0; background: none; font-size: 13px; font-weight: 500; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
 [data-sync] .face { display: block; }
 [data-sync="ok"] .sad, [data-sync="fail"] .happy { display: none; }
 .res-source.sync-problems { color: var(--critical); font-weight: 500; }
@@ -219,6 +240,7 @@ td.num, th.num { text-align: right; }
   * { animation: none !important; transition: none !important; }
 }
 @keyframes drop { 0% { transform: translateY(-14px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(32px); opacity: 0; } }
+@keyframes glow { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
 @keyframes twinkle { 0%, 100% { opacity: 0.8; } 50% { opacity: 0.3; } }
 .rain-drop { animation: drop 3.2s ease-in infinite; }
 .rain-drop:nth-child(2) { animation-delay: 0.6s; }
@@ -250,7 +272,7 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
     </div>
     <div class="hero-actions">
       <button class="btn small" id="fetch-btn" type="button" title="現在就去水公司網站抓一次">立即抓取</button>
-      <button class="btn small ghost" id="theme" type="button">切換夜色</button>
+      <div class="seg" id="theme" role="group" aria-label="配色"><button type="button" data-mode="light">日色</button><button type="button" data-mode="dark">夜色</button><button type="button" data-mode="auto" title="06:00–18:00 日色,其餘夜色">自動</button></div>
     </div>
   </div>
   <div class="reservoirs">
@@ -290,14 +312,16 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
       </div>
     </article>
     <article class="reservoir" id="res-feitsui">
-      <svg viewBox="0 0 600 300" aria-hidden="true">
+      <div class="scene"><svg viewBox="0 0 600 300" aria-hidden="true">
         <defs>
           <clipPath id="basin-feitsui"><path d="M 40 100 C 66 170 100 232 160 262 Q 230 280 380 272 C 360 220 358 150 374 100 Z"/></clipPath>
           <linearGradient id="water-feitsui" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--water-a)"/><stop offset="1" stop-color="var(--water-b)"/></linearGradient>
         </defs>
         <g class="dark-only" fill="#e8f0ea"><circle class="star" cx="60" cy="60" r="1.4"/><circle class="star" cx="180" cy="34" r="1.4"/><circle class="star" cx="400" cy="40" r="1.4"/><circle class="star" cx="575" cy="30" r="1.4"/></g>
-        <g id="sync-face" transform="translate(520 66)"><title></title>
-          <circle class="light-only" r="21" fill="#ffd888"/><circle class="dark-only" r="20" fill="#d8e4e8"/>
+        <g id="sync-face" transform="translate(520 66)">
+          <g class="halo"><circle r="58" opacity=".22"/><circle r="44" opacity=".34"/></g>
+          <circle class="light-only" r="31" fill="#fdc45c"/>
+          <path class="dark-only" d="M .7 -30 A 30 30 0 1 0 28.6 9 A 24 24 0 1 1 .7 -30 Z" fill="#f7e7a6"/>
           <g class="face"><circle cx="-7" cy="-4" r="2.3"/><circle cx="7" cy="-4" r="2.3"/>
             <path class="happy" d="M -8 5 Q 0 13.5 8 5"/><path class="sad" d="M -7 11 Q 0 3.5 7 11"/>
             <path class="sad tear" d="M -8.5 1 q -3.4 5 0 6.6 q 3.4 -1.6 0 -6.6 Z"/><path class="sad tear" d="M 8.5 1 q -3.4 5 0 6.6 q 3.4 -1.6 0 -6.6 Z"/></g></g>
@@ -322,6 +346,7 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
           <g fill="#ffd27a"><rect x="9" y="12" width="14" height="14"/><rect x="43" y="12" width="14" height="14"/></g><rect x="27" y="22" width="12" height="24" fill="var(--ink)"/></g>
         <text class="pct" x="220" y="208">–</text>
       </svg>
+        <button class="sync-btn" id="sync-btn" type="button" aria-label="資料同步狀態" aria-describedby="sync-tip"></button></div>
       <div class="res-info">
         <div class="res-head"><h2>翡翠水庫</h2><span class="res-meta">載入中…</span></div>
         <dl class="res-stats"></dl>
@@ -330,6 +355,7 @@ pre { font-family: "Archivo", monospace; background: var(--surface-2); padding: 
   </div>
   <div class="res-source" id="res-source">資料來源:經濟部水利署開放資料</div>
   <div class="res-source sync-problems" id="sync-problems" role="status" hidden></div>
+  <div class="sync-tip" id="sync-tip" role="tooltip"></div>
 </header>
 
 <main id="main">
@@ -540,13 +566,36 @@ async function loadReservoirs() {
 
 async function loadSync() {
   let d;
-  try { d = await api("/api/sync"); } catch { d = { ok: false, problems: ["連不上儀表板伺服器"] }; }
-  const face = $("#sync-face"), why = d.problems.join("；");
-  face.dataset.sync = d.ok ? "ok" : "fail";
-  $("title", face).textContent = d.ok ? "資料同步正常" : "同步異常:" + why;
+  try { d = await api("/api/sync"); }
+  catch { d = { ok: false, items: [{ name: "儀表板伺服器", ok: false, last: null, error: "連不上" }] }; }
+  const bad = d.items.filter(x => !x.ok), when = t => t ? t.slice(5, 16).replace("-", "/").replace("T", " ") : "尚無紀錄";
+  const last = d.items.map(x => x.last || "").sort().pop();
+  $("#sync-face").dataset.sync = d.ok ? "ok" : "fail";
+  $("#sync-tip").innerHTML = `
+    <strong>${d.ok ? "一切正常" : `${bad.length} 項同步失敗`}</strong>
+    <div class="sum">共同步 ${d.items.length} 項，最後同步 ${when(last)}</div>
+    <ul>${[...bad, ...d.items.filter(x => x.ok)].map(x => `
+      <li class="${x.ok ? "ok" : "bad"}"><span>${x.ok ? "✓" : "✕"} ${esc(x.name)}</span><time>${x.ok ? "" : "上次成功 "}${when(x.last)}</time>${x.ok ? "" : `<em>${esc(x.error)}</em>`}</li>`).join("")}</ul>`;
   $("#sync-problems").hidden = d.ok;
-  $("#sync-problems").textContent = d.ok ? "" : "同步異常:" + why;
+  $("#sync-problems").textContent = d.ok ? "" : "同步異常:" + bad.map(x => `${x.name}:${x.error}`).join("；");
 }
+
+// 同步明細:滑鼠移上去、鍵盤聚焦或手機點一下都會出現
+function showTip(on) {
+  const tip = $("#sync-tip"); tip.classList.toggle("show", on && !!tip.innerHTML);
+  if (!on) return;
+  const hero = $(".hero").getBoundingClientRect(), b = $("#sync-btn").getBoundingClientRect();
+  const x = b.left + b.width / 2 - hero.left - tip.offsetWidth / 2;
+  tip.style.left = Math.max(10, Math.min(x, hero.width - tip.offsetWidth - 10)) + "px";
+  tip.style.top = b.bottom - hero.top + 4 + "px";
+}
+$("#sync-btn").addEventListener("pointerenter", e => { if (e.pointerType === "mouse") showTip(true); });
+$("#sync-btn").addEventListener("pointerleave", e => { if (e.pointerType === "mouse") showTip(false); });
+$("#sync-btn").addEventListener("focus", () => showTip(true));
+$("#sync-btn").addEventListener("blur", () => showTip(false));
+$("#sync-btn").addEventListener("click", () => showTip(true));
+document.addEventListener("pointerdown", e => { if (e.target.id !== "sync-btn") showTip(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") showTip(false); });
 
 // 先等水庫抓完再查狀態,表情才會反映這一次的結果
 const refreshHero = () => loadReservoirs().then(() => Promise.all([loadLevels(), loadSync()]));
@@ -881,17 +930,25 @@ $("#fetch-btn").addEventListener("click", async () => {
   finally { btn.disabled = false; btn.textContent = "立即抓取"; }
 });
 
-function syncThemeButton() { $("#theme").textContent = document.documentElement.dataset.theme === "dark" ? "切換白日" : "切換夜色"; }
-$("#theme").addEventListener("click", () => {
-  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = t; localStorage.setItem("water-theme", t);
-  syncThemeButton();
+// 日色/夜色/自動;自動時每分鐘看一次時間,到點就換
+function applyTheme() {
+  const mode = themeMode(), t = resolveTheme(mode), root = document.documentElement;
+  $("#theme").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+  if (root.dataset.theme === t) return;
+  root.dataset.theme = t;
   if (dailyChart) loadDaily();
   if (billsChart) loadBills();
   loadLevels();
+}
+$("#theme").addEventListener("click", e => {
+  const mode = e.target.dataset.mode; if (!mode) return;
+  localStorage.setItem("water-theme", mode);
+  applyTheme();
 });
+setInterval(applyTheme, 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) applyTheme(); });
 
-syncThemeButton();
+applyTheme();
 $("#f-reading").ts.value = localNow();
 init();
 </script>

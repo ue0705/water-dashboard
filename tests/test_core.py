@@ -263,7 +263,11 @@ def test_storage_waits_for_busy_database(svc):
 
 def test_sync_status_reports_each_failure(svc, monkeypatch):
     c = create_app(svc).test_client()
-    assert len(c.get("/api/sync").json["problems"]) == 3  # 兩戶與水庫都還沒抓過
+
+    def errors():
+        return {x["name"]: x["error"] for x in c.get("/api/sync").json["items"] if not x["ok"]}
+
+    assert len(errors()) == 4  # 兩戶與兩座水庫都還沒抓過
 
     def good(age=0):
         ts = (datetime.now() - timedelta(hours=age)).isoformat(timespec="seconds")
@@ -275,19 +279,22 @@ def test_sync_status_reports_each_failure(svc, monkeypatch):
     def after(download):
         monkeypatch.setattr(reservoir, "_download", download)
         svc.reservoirs.get(force=True)
-        return c.get("/api/sync").json
+        return errors()
 
     for m in svc.meters:
         svc.store.log_fetch(m.id, True, 1, "ok", 0)
-    assert after(good()) == {"ok": True, "problems": []}
-    assert "連不上" in after(down)["problems"][0]
-    assert "觀測時間停在" in after(good(age=5))["problems"][0]  # 網站正常但停更
-    assert after(good())["ok"]
+    assert after(good()) == {}
+    d = c.get("/api/sync").json
+    assert d["ok"] and len(d["items"]) == 4 and all(x["last"] for x in d["items"])
+    assert "連不上" in after(down)["石門水庫"]
+    assert c.get("/api/sync").json["items"][2]["last"]  # 失敗時仍看得到上次成功時間
+    assert "觀測時間停在" in after(good(age=5))["翡翠水庫"]  # 網站正常但停更
+    assert after(good()) == {}
     with svc.store._conn() as conn:  # 排程停擺:最後一次成功是兩天前
         conn.execute("UPDATE fetches SET ts = datetime('now', 'localtime', '-2 days') WHERE meter_id = 'linkou'")
-    assert "林口帳單" in c.get("/api/sync").json["problems"][0]
+    assert list(errors()) == ["林口帳單"]
     svc.store.log_fetch("linkou", False, 1, "網站維護中", 0)
-    assert c.get("/api/sync").json["problems"] == ["林口帳單:網站維護中"]
+    assert errors() == {"林口帳單": "網站維護中"}
 
 
 def test_scheduler_fetches_reservoirs_on_start(svc, monkeypatch):
